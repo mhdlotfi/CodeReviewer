@@ -5,6 +5,7 @@ namespace CodeReviewer.Web.Services;
 
 public sealed class SourceConnection
 {
+    public string CredentialRevision { get; set; } = "legacy";
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Provider { get; set; } = "GitLab";
@@ -15,6 +16,7 @@ public sealed class SourceConnection
 
 public sealed class AiConnection
 {
+    public string CredentialRevision { get; set; } = "legacy";
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Provider { get; set; } = "OpenAICompatible";
@@ -71,6 +73,8 @@ public sealed class ConnectionCatalogStore
             var old = next.Sources.FindIndex(x => x.Id == input.Id);
             var value = Clone(input);
             if (old >= 0 && string.IsNullOrWhiteSpace(value.Token)) value.Token = next.Sources[old].Token;
+            value.CredentialRevision = old >= 0 && value.Token == next.Sources[old].Token
+                ? next.Sources[old].CredentialRevision : Guid.NewGuid().ToString("N");
             if (value.Enabled && string.IsNullOrWhiteSpace(value.Token)) throw new ArgumentException("توکن اتصال سورس کنترل الزامی است.");
             if (old < 0) next.Sources.Add(value); else next.Sources[old] = value;
             if (!next.Sources.Any(x => x.Id == next.DefaultSourceId && x.Enabled))
@@ -89,6 +93,8 @@ public sealed class ConnectionCatalogStore
             var old = next.Models.FindIndex(x => x.Id == input.Id);
             var value = Clone(input);
             if (old >= 0 && string.IsNullOrWhiteSpace(value.ApiKey)) value.ApiKey = next.Models[old].ApiKey;
+            value.CredentialRevision = old >= 0 && value.ApiKey == next.Models[old].ApiKey
+                ? next.Models[old].CredentialRevision : Guid.NewGuid().ToString("N");
             if (value.Enabled && value.Provider != "Ollama" && string.IsNullOrWhiteSpace(value.ApiKey))
                 throw new ArgumentException("کلید API برای این سرویس الزامی است.");
             if (old < 0) next.Models.Add(value); else next.Models[old] = value;

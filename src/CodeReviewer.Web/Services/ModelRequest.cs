@@ -6,6 +6,14 @@ public static class ModelRequest
 {
     public static string Describe(Exception error)
     {
+        if(error is Agentic.ModelRequestFailure failure) return failure.Kind switch
+        {
+            Agentic.ModelErrorKind.Authentication=>"Authentication — کلید اتصال پذیرفته نشد.",
+            Agentic.ModelErrorKind.Authorization=>"Authorization — دسترسی به مدل مجاز نیست.",
+            Agentic.ModelErrorKind.InvalidSchema=>"InvalidSchema — پاسخ ساختاریافته معتبر نیست؛ اصلاح محدود موفق نشد.",
+            Agentic.ModelErrorKind.AttemptTimeout=>"AttemptTimeout — مهلت پاسخ مدل تمام شد.",
+            _=>$"{failure.Kind} — درخواست این بخش کامل نشد؛ جزئیات تلاش‌ها در لاگ ثبت شده است."
+        };
         var status = error is ClientResultException client ? client.Status
             : error is HttpRequestException http && http.StatusCode.HasValue ? (int)http.StatusCode : 0;
         var explanation = status switch

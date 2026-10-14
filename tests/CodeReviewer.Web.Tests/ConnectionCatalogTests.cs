@@ -64,7 +64,7 @@ public sealed class ConnectionCatalogTests : IDisposable
         var id=queue.Enqueue(mr,model.Id,profile.Id,publishToMergeRequest:true,modelRetryCount:1);
         profile.Name="changed"; database.SaveProfile(profile);
         var first=queue.Claim()!; Assert.Equal(id,first.RunId); Assert.NotEqual("changed",first.Profile.Name); Assert.True(first.PublishToMergeRequest); Assert.Equal(1,first.Profile.ModelRetryCount); Assert.Equal(3,database.Profiles().Single(p=>p.Id==profile.Id).ModelRetryCount); Assert.Equal(1,database.History(id:id).Single().Profile!.ModelRetryCount); Assert.Null(queue.Claim());
-        queue.Initialize(); Assert.Equal(id,queue.Claim()!.RunId);
+        queue.Initialize(); Assert.Null(queue.Claim()); // Startup دیگر lease زنده را پس نمی‌گیرد.
         queue.Cancel(id); Assert.True(queue.IsCancelled(id)); queue.Finish(id,false); Assert.Null(queue.Claim());
         var recovered=queue.Enqueue(mr,model.Id,profile.Id);
         var recoveredJob=queue.Claim()!;

@@ -24,6 +24,7 @@ public sealed class ReviewPublicationService(SourceControlService source, SqlDat
             database.AppendReviewEvent(runId, "در حال انتشار نتیجه روی مرج ریکوست…", completed:run.FilesReviewed,total:run.Coverage?.Count ?? run.FilesReviewed);
             try
             {
+                database.AssertReviewOwnership();
                 var url = await source.PublishReviewAsync(run, deadline.Token);
                 database.SaveSnapshot(run.MergeRequest.ConnectionId, $"publication:{runId}", new { Status="Published", Url=url, Decision=ReviewDecision.Title(run), CommitState=ReviewDecision.CommitState(run), PublishedUtc=DateTime.UtcNow });
                 database.AppendReviewEvent(runId, $"کامنت نتیجه منتشر شد: {url}", completed:run.FilesReviewed,total:run.Coverage?.Count ?? run.FilesReviewed);

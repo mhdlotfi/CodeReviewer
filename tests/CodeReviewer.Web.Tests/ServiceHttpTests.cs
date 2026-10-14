@@ -13,6 +13,27 @@ namespace CodeReviewer.Web.Tests;
 
 public sealed class ServiceHttpTests
 {
+    private sealed class FailureFactory:IHttpClientFactory
+    {
+        private sealed class Handler:HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+            {
+                var response=new HttpResponseMessage(HttpStatusCode.InternalServerError){Content=new StringContent("private-token-sensitive-server-body")};
+                response.Headers.Add("X-Request-Id","01SERVERTRACE123");return Task.FromResult(response);
+            }
+        }
+        public HttpClient CreateClient(string name)=>new(new Handler());
+    }
+    [Fact]
+    public async Task ServerFailureHasTypedStatusAndSafeCorrelationWithoutExposingResponseBody()
+    {
+        var error=await Assert.ThrowsAsync<SourceControlHttpException>(()=>new GitLabProvider(new FailureFactory()).TestAsync(new SourceConnection {BaseUrl="https://example.invalid",Token="synthetic"},default));
+        Assert.Equal(500,error.StatusCode);Assert.Equal("01SERVERTRACE123",error.RequestId);
+        var message=SourceControlErrors.Describe(error);Assert.Contains("HTTP 500",message);Assert.Contains("01SERVERTRACE123",message);
+        Assert.DoesNotContain("TLS",message);Assert.DoesNotContain("private-token",message);Assert.DoesNotContain("private-token",error.ToString());
+        Assert.Null(SourceControlHttpException.SafeRequestId("unsafe sensitive value"));Assert.Null(SourceControlHttpException.SafeRequestId(new string('a',101)));
+    }
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

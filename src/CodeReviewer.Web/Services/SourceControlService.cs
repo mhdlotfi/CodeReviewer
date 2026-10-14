@@ -10,6 +10,10 @@ public sealed record ChangedFile(string Path, string Diff, bool Generated, bool 
 
 public interface ISourceControlProvider
 {
+    Task<Agentic.RepositoryFileResult> ReadFileAtShaAsync(SourceConnection connection,Agentic.RepositoryFileRequest request,CancellationToken ct)
+        =>Task.FromResult(new Agentic.RepositoryFileResult(request.Path,request.Sha,Agentic.RepositoryReadState.Unavailable));
+    Task<Agentic.RepositoryTreeResult> ReadTreeAtShaAsync(SourceConnection connection,Agentic.RepositoryTreeRequest request,CancellationToken ct)
+        =>Task.FromResult(new Agentic.RepositoryTreeResult(request.Sha,Agentic.CoverageState.Unavailable,[]));
     string Kind { get; }
     Task<string> PublishReviewAsync(SourceConnection connection, ReviewRun run, CancellationToken ct) => throw new NotSupportedException("انتشار برای این سورس کنترل هنوز پیاده‌سازی نشده است.");
     Task<IReadOnlyList<RepositoryItem>> GetRepositoriesAsync(SourceConnection connection, CancellationToken cancellationToken);
@@ -18,7 +22,7 @@ public interface ISourceControlProvider
     Task<string> TestAsync(SourceConnection connection, CancellationToken cancellationToken);
 }
 
-public sealed class SourceControlService(ConnectionCatalogStore store, IEnumerable<ISourceControlProvider> providers, SqlDataStore database)
+public sealed partial class SourceControlService(ConnectionCatalogStore store, IEnumerable<ISourceControlProvider> providers, SqlDataStore database)
 {
     public bool IsConfigured => store.Snapshot().Sources.Any(x => x.Enabled);
     public IReadOnlyList<SourceConnection> Connections => store.Snapshot().Sources.Where(x => x.Enabled).ToArray();
@@ -130,12 +134,12 @@ public sealed partial class GitLabProvider(IHttpClientFactory clients) : ISource
     internal static async Task<JsonDocument> Get(HttpClient client, string path, CancellationToken ct)
     {
         using var response = await client.GetAsync(path, ct);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"سرویس پاسخ HTTP {(int)response.StatusCode} داد.");
+        if (!response.IsSuccessStatusCode) throw new SourceControlHttpException((int)response.StatusCode,SourceControlHttpException.ReadRequestId(response));
         return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
     }
 }
 
-public sealed class GitHubProvider(IHttpClientFactory clients) : ISourceControlProvider
+public sealed partial class GitHubProvider(IHttpClientFactory clients) : ISourceControlProvider
 {
     public string Kind => "GitHub";
 

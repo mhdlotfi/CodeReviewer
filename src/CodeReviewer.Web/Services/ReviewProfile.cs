@@ -5,6 +5,8 @@ public sealed class ReviewProfile
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "بازبینی متعادل";
     public Guid? ModelId { get; set; }
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+    public Agentic.ReviewEngineMode EngineMode { get; set; } = Agentic.ReviewEngineMode.Legacy;
     public string Strictness { get; set; } = "Balanced";
     public string Prompt { get; set; } = "یافته‌ها و پیشنهادها را به فارسی بنویسید. روی مشکلات عملی تمرکز کنید.";
     public string MinimumSeverity { get; set; } = "medium";
@@ -24,6 +26,7 @@ public sealed class ReviewProfile
     public int MaxOutputTokens { get; set; } = 4096;
     public void Validate()
     {
+        if(!Enum.IsDefined(EngineMode)) throw new ArgumentException("موتور بازبینی معتبر نیست.");
         ModelRequest.ValidateRetryCount(ModelRetryCount);
         if(SeverityRank(BlockingSeverity)<0) throw new ArgumentException("حداقل شدت نیازمند اصلاح معتبر نیست.");
         if(ConcurrentFiles is < 1 or > 4) throw new ArgumentException("تعداد فایل هم‌زمان باید ۱ تا ۴ باشد.");
