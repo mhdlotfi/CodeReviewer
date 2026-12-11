@@ -8,7 +8,8 @@ public static class ServiceHttp
     public static void AddClients(IServiceCollection services, IConfiguration config)
     {
         services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => CreateHandler()));
-        services.AddHttpClient(ClientName).ConfigureHttpClient(client => client.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddHttpClient(ClientName).ConfigureHttpClient(client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(()=>CreateHandler(config.GetValue("ModelConnections:UseProxy",true)));
         services.AddHttpClient(SourceControlClientName).ConfigurePrimaryHttpMessageHandler(() =>
             CreateHandler(config.GetValue("SourceControlConnections:UseProxy", true)));
     }

@@ -7,7 +7,8 @@ public sealed class ModelCapabilityStore(IConfiguration config, TimeProvider? ti
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     internal SqlConnection Open() { var c = new SqlConnection(SqlConnections.ConnectionString(config)); c.Open(); return c; }
     public static ModelIdentity Identity(AiConnection model) => new(model.Id, model.Provider,
-        new Uri(model.Endpoint.TrimEnd('/') + "/").AbsoluteUri, model.Model, model.CredentialRevision, "chat-dialect-v2");
+        new Uri(model.Endpoint.TrimEnd('/') + "/").AbsoluteUri, model.Model, model.CredentialRevision,
+        model.Provider == "AgentClientProtocol" ? "acp-v1" : "chat-dialect-v2");
     public static string Fingerprint(ModelIdentity identity)
     {
         identity.Validate(); return ReviewStepStore.Hash(AgentContractJson.Write(identity));

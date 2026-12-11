@@ -5,8 +5,9 @@ using Microsoft.Data.SqlClient;
 
 namespace CodeReviewer.Web.Services.Agentic;
 
-public sealed record RepositoryToolArguments(string Sha,IReadOnlyList<string> Paths,IReadOnlyList<string> Symbols,IReadOnlyList<string> Keywords,int MaxFiles=5,int MaxTokens=4000,int MaxFileReads=10);
-public sealed class ReviewToolGateway(IConfiguration config,RepositoryPolicyResolver policies,RepositorySourceReader source,RepositoryEvidenceStore cache,LexicalRepositoryRetriever lexical,BusinessKnowledgeRetriever knowledge,SqlDataStore database,OptionalRepositoryRetriever? optional=null)
+public sealed record RepositoryToolArguments(string Sha,IReadOnlyList<string> Paths,IReadOnlyList<string> Symbols,IReadOnlyList<string> Keywords,int MaxFiles=5,int MaxTokens=4000,int MaxFileReads=10,
+    IReadOnlyList<string>? Features=null,IReadOnlyList<string>? RuleVersions=null,IReadOnlyList<string>? ErrorFingerprints=null);
+public sealed class ReviewToolGateway(IConfiguration config,RepositoryPolicyResolver policies,RepositorySourceReader source,RepositoryEvidenceStore cache,LexicalRepositoryRetriever lexical,BusinessKnowledgeRetriever knowledge,SqlDataStore database,OptionalRepositoryRetriever? optional=null,ReviewMemorySearch? memory=null)
 {
     public BoundReviewTools Bind(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,Guid run,ReviewStepLease lease,int maxCalls=64)
         =>new(this,user,policy,run,lease,maxCalls);
@@ -22,9 +23,18 @@ public sealed class ReviewToolGateway(IConfiguration config,RepositoryPolicyReso
     internal async Task<RetrievalResult> Execute(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,Guid run,ReviewStepLease lease,AuthorizedToolCall call,RepositoryToolArguments args,CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();Guard(user,policy,run,lease);
+        InvestigationSafety.ReserveTool(config,run,lease,ReviewStepStore.Hash(JsonSerializer.Serialize(new{call.Tool,args})));
         if(args.Sha!=policy.Scope.HeadSha && args.Sha!=policy.Scope.BaseSha) throw new UnauthorizedAccessException("SHA ابزار خارج از محدوده است.");
-        var query=new LexicalQuery(args.Paths,args.Symbols,args.Keywords,args.MaxFiles,Math.Min(args.MaxTokens,call.MaxBytes),args.MaxFileReads);LexicalEvidence.Validate(query);
+        var query=new LexicalQuery(args.Paths,args.Symbols,args.Keywords,Math.Min(args.MaxFiles,AdaptiveExecutionContext.Current?.TopK ?? args.MaxFiles),Math.Min(args.MaxTokens,call.MaxBytes),args.MaxFileReads);LexicalEvidence.Validate(query);
         if(query.Paths.Any(p=>!policy.AllowsPath(p))) throw new UnauthorizedAccessException("مسیر ابزار مجاز نیست.");
+        if(call.Tool==ReviewToolKind.SearchReviewMemory)
+        {
+            if(args.Sha!=policy.Scope.HeadSha) throw new ArgumentException("جست‌وجوی حافظه از scope جاری آغاز می‌شود.");
+            if(memory is null) return new(CoverageState.Unavailable,[]);
+            var result=memory.Search(user,policy,new(args.Paths,args.Features ?? [],args.Symbols,args.Keywords,args.RuleVersions ?? [],args.ErrorFingerprints ?? [],Math.Min(100,args.MaxFiles),Math.Min(call.MaxBytes,args.MaxTokens)));
+            ct.ThrowIfCancellationRequested();Guard(user,policy,run,lease);
+            return System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(result))<=Math.Min(call.MaxBytes,policy.Policy.MaxTokens)?new(result.Coverage,[],Memory:result):new(CoverageState.Partial,[],Memory:new(CoverageState.Partial,[],["MemoryEnvelopeBudget"],result.ScannedCandidates));
+        }
         if(call.Tool==ReviewToolKind.GetBusinessRules)
         {
             if(args.Paths.Count!=1 || args.Sha!=policy.Scope.HeadSha) throw new ArgumentException("دانش بیزینس یک مسیر در head می‌پذیرد.");
@@ -64,7 +74,7 @@ public sealed class ReviewToolGateway(IConfiguration config,RepositoryPolicyReso
         Guard(user,policy,run,lease);policies.Revalidate(user,policy);var output=new RetrievalResult(coverage,evidence,Adapters:diagnostics);output.Validate();return output;
     }
 }
-public sealed class BoundReviewTools : IReviewToolGateway
+public sealed class BoundReviewTools : IBoundReviewTools
 {
     private readonly ReviewToolGateway gateway;private readonly ClaimsPrincipal user;private readonly AuthorizedRetrievalPolicy policy;
     private readonly Guid run;private readonly ReviewStepLease lease;private readonly int maxCalls;private int calls;

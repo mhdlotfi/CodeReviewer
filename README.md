@@ -1,5 +1,21 @@
 # AI Code Reviewer
 
+موتور Agentic اکنون به صف پایدار، هویت محافظت‌شده، شروع HTTP و UI فارسی متصل است؛ گزارش نقش‌ها، شواهد، حافظه، نسخهٔ قواعد و پیشنهاد اصلاح با اعتبارسنجی مستقل را نشان می‌دهد. [گزارش، انتشار و نگهداری داده](docs/agentic-report-lifecycle.md)، [تنظیم خودکار و rollback](docs/agentic-auto-tuning.md) و [gate پذیرش و rollout](docs/agentic-rollout-acceptance.md) حدود فعال‌سازی را توضیح می‌دهند. smoke واقعی با مسیر مستقیم مدل موفق شد؛ پیش‌فرض production تا عبور pilot مستقل فعال نمی‌شود.
+
+native tools و JSON-plan بر اساس توان اتصال انتخاب می‌شوند و planner ناسازگار با دلیل روشن به Legacy می‌رود؛ [قرارداد و آزمون‌های تسک ۶.۴](docs/agentic-model-protocol.md).
+
+اجرای ContextScout و ریویوکننده‌های صحت، امنیت و بیزینس با gateway، تخصیص مدل و بودجه آماده است؛ [قرارداد و آزمون زندهٔ DMP تسک ۶.۳](docs/agentic-specialist-agents.md). خروجی reviewer، candidate است و نهایی‌سازی از مسیر verifier و جمع‌بندی بخش ۶ می‌گذرد.
+
+planner مدل و scheduler با checkpoint، تصمیم مرحلهٔ دوم و کنترل SQL متصل شده‌اند؛ [قرارداد، آزمون‌ها و محدودیت LLM واقعی تسک ۶.۲](docs/agentic-orchestrator-scheduler.md).
+
+قرارداد برنامهٔ Orchestrator و نتیجهٔ فشردهٔ فرزند با کنترل reference، cycle، coverage و اندازه آماده است؛ [قرارداد و آزمون DMP تسک ۶.۱](docs/agentic-planner-protocol.md).
+
+مرحلهٔ حافظه اکنون بازاعتبارسنجی محافظه‌کارانه، assessment خودکار و revoke/حذف اتمی دارد؛ [قرارداد، حدود معنایی و آزمون مرحلهٔ ۵](docs/agentic-memory-final.md). بدون verifier مستقل، نتیجهٔ حافظه نیازمند تحقیق باقی می‌ماند.
+
+جست‌وجوی حافظه و ابزار SearchReviewMemory با provenance، trust، supersession و اختلاف کاربران آماده است؛ [قرارداد و آزمون DMP](docs/agentic-memory-search.md). نتیجهٔ تاریخی پیش از استفاده در کد فعلی همچنان به بازاعتبارسنجی نیاز دارد.
+
+ثبت backend قضاوت، تصمیم و outcome یافته با تاریخچهٔ append-only و تفکیک Useful از Valid آماده است؛ [قرارداد و آزمون واقعی](docs/agentic-finding-judgments.md). UI و search حافظه هنوز در مراحل بعد هستند.
+
 بنیاد حافظهٔ ریویو با FindingUid پایدار و ورود رمزگذاری‌شدهٔ سوابق آماده است؛ سوابق قدیمی همگی تأییدنشده‌اند. [قرارداد و آزمون واقعی DMP](docs/agentic-review-memory.md). ثبت قضاوت و جست‌وجوی حافظه در مراحل بعد اضافه می‌شوند.
 
 منابع اختیاری Roslyn، Work Item و semantic اکنون وضعیت صریح Disabled/Unavailable و fallback به lexical دارند؛ [قرارداد، آزمون و محدودیت سرویس واقعی](docs/agentic-optional-adapters.md). gate: `powershell -File tools/Test-AgenticFoundation.ps1 -Suite OptionalAdapters`. semantic تا ارزیابی مستقل غیرفعال است.
@@ -43,7 +59,7 @@ dotnet run --project src/CodeReviewer.Web
 
 در صفحه **مدیریت اتصال‌ها** می‌توانید چند اتصال GitLab یا GitHub و چند مدل AI را اضافه، ویرایش، آزمایش، حذف و یکی را به‌عنوان پیش‌فرض انتخاب کنید. سپس در داشبورد، اتصال سورس کنترل، مخزن و مدل را انتخاب کنید؛ MRهای باز بدون وارد کردن لینک نمایش داده می‌شوند. نتیجه و خطای هر بررسی در SQL Server و صفحهٔ **سوابق بازبینی** ذخیره می‌شود.
 
-پروتکل‌های مدل در این نسخه: endpoint سازگار با OpenAI Chat Completions، Azure OpenAI و Ollama از طریق API سازگار با OpenAI. همه مدل‌ها پشت `IChatClient` قرار دارند. قابلیت JSON Schema برای هر اتصال قابل تنظیم است. اجرای مدل هنوز به endpoint و اعتبارنامه واقعی نیاز دارد.
+پروتکل‌های مدل در این نسخه: endpoint سازگار با OpenAI Chat Completions، Azure OpenAI و Ollama از طریق API سازگار با OpenAI، به‌علاوه agentهای محلی از طریق استاندارد Agent Client Protocol (ACP) روی stdio. همه مدل‌ها پشت `IChatClient` قرار دارند. راهنمای اتصال agentهای محلی در [docs/local-agent-connections.md](docs/local-agent-connections.md) آمده است.
 
 در فرم اتصال مدل، پس از وارد کردن نشانی پایه و کلید API، دکمهٔ «دریافت مدل‌ها از API» فهرست را در دراپ‌داون بارگذاری می‌کند. درخواست روی سرور برنامه با مسیر `models` نسبت به همان نشانی پایه و همان سیاست گواهی ارسال می‌شود؛ ذخیرهٔ اتصال و نام مدل از قبل لازم نیست. هنگام ویرایش، کلید ذخیره‌شده فقط برای همان نشانی و نوع سرویس استفاده می‌شود. با تغییر نشانی/کلید فهرست قبلی پاک می‌شود. شناسهٔ فعلی حفظ می‌شود و ورود دستی نیز موجود است. در Azure نام Deployment دستی وارد می‌شود؛ فهرست مدل‌ها معادل Deploymentها نیست. وجود شناسه در فهرست تضمین‌کنندهٔ قابلیت گفتگو یا JSON Schema نیست.
 
@@ -101,7 +117,7 @@ dotnet run --project src/CodeReviewer.Web
 
 Diff بزرگ به بخش‌های کامل شکسته می‌شود؛ ادامهٔ متن حذف نمی‌شود. فایل بدون Diff یا خطای مدل، وضعیت `Incomplete` ایجاد می‌کند و با نشان صریحِ بازبینی ناقص منتشر می‌شود؛ Check بازبینی موفق نخواهد شد. تعداد بخش‌های کامل و کل بخش‌ها در گزارش پوشش ذخیره می‌شود. لاگ HTTP دلیل قابل اقدام را بدون متن خام پاسخ سرویس یا کلید API ثبت می‌کند.
 
-ساخت بسته: `powershell -File tools/Publish-Iis.ps1`. [راهنمای استقرار و آزمون پذیرش](docs/deployment.md). Worker فعلاً داخل میزبان وب است؛ راهنما تنظیمات لازم IIS برای یک نمونهٔ همیشه‌فعال را مشخص می‌کند. مقصد نهایی انتشار و قواعد واقعی بیزینس باید توسط مالک سامانه تعیین شوند.
+ساخت بستهٔ IIS: `powershell -File tools/Publish-Iis.ps1`. [راهنمای استقرار و آزمون پذیرش](docs/deployment.md). خروجی تک‌فایل Windows x64 نیز با `powershell -File tools/Publish-WindowsSingleFile.ps1` ساخته می‌شود؛ [روش اجرا و پیش‌نیازها](docs/windows-single-file.md). Worker فعلاً داخل میزبان وب است؛ راهنما تنظیمات لازم برای یک نمونهٔ همیشه‌فعال را مشخص می‌کند. مقصد نهایی انتشار و قواعد واقعی بیزینس باید توسط مالک سامانه تعیین شوند.
 
 
 انتشار تدریجی: یافته‌های معتبر پس از هر فایل روی خط مربوط در GitLab ثبت می‌شوند؛ وضعیت Check و برچسب MR با آستانهٔ شدت قابل تنظیم همگام می‌شوند. جزئیات در [راهنمای انتشار](docs/review-publication.md).

@@ -8,6 +8,7 @@ public sealed class ModelDiscoveryService(IHttpClientFactory clients)
 {
     public async Task<IReadOnlyList<string>> ListAsync(AiConnection draft, AiConnection? saved = null, CancellationToken ct = default)
     {
+        if (draft.Provider == "AgentClientProtocol") return [];
         if (draft.Provider == "AzureOpenAI")
             throw new ArgumentException("در اتصال Azure، شناسهٔ Deployment را دستی وارد کنید؛ فهرست مدل‌ها لزوماً نام Deploymentهای شما نیست.");
         if (draft.Provider is not ("OpenAICompatible" or "Ollama")) throw new ArgumentException("نوع سرویس پشتیبانی نمی‌شود.");

@@ -3,7 +3,7 @@ using System.Text;
 namespace CodeReviewer.Web.Services.Agentic;
 
 public sealed record ModelInputParts(string System, string Prompt, string Schema = "", string Tools = "",
-    string History = "", string Evidence = "");
+    string History = "", string Evidence = "",int AdditionalFramingReserve=0);
 
 public static class ModelTokenAccounting
 {
@@ -19,8 +19,9 @@ public static class ModelTokenAccounting
         var output = Math.Min(desiredOutput, Math.Min(capability.ObservedOutputTokens, capability.DeclaredOutputTokens ?? int.MaxValue));
         var separate = capability.SeparateReasoning ? reasoningTokens : 0;
         if (!capability.SeparateReasoning && reasoningTokens > output) throw new ModelRequestFailure(ModelErrorKind.BudgetExceeded);
-        const int safety = 128;
-        var context = capability.DeclaredContextTokens ?? checked(capability.ObservedInputTokens + capability.ObservedOutputTokens + safety);
+        if(input.AdditionalFramingReserve is <0 or >4096)throw new ArgumentException("حاشیهٔ قالب درخواست معتبر نیست.");
+        var safety = 128+input.AdditionalFramingReserve;
+        var context = capability.DeclaredContextTokens ?? checked(capability.ObservedInputTokens + capability.ObservedOutputTokens + 128);
         if (count > Math.Min(capability.ObservedInputTokens, capability.DeclaredInputTokens ?? int.MaxValue)
             || (long)count + output + separate + safety > context) throw new ModelRepackRequiredException(ModelErrorKind.InputTooLarge);
         var budget = new RequestBudget(count, output, separate, safety, context, Math.Clamp(timeoutSeconds, 1, 600)); budget.Validate(); return budget;

@@ -45,6 +45,10 @@ public sealed class SqlDataStore
                 Endpoint nvarchar(2000) NOT NULL, Model nvarchar(200) NOT NULL,
                 Enabled bit NOT NULL, SupportsJsonSchema bit NOT NULL,
                 ProtectedSecret nvarchar(max) NOT NULL);
+            IF COL_LENGTH('dbo.Connections','AgentCommand') IS NULL
+                ALTER TABLE dbo.Connections ADD AgentCommand nvarchar(2000) NOT NULL DEFAULT '';
+            IF COL_LENGTH('dbo.Connections','AgentArguments') IS NULL
+                ALTER TABLE dbo.Connections ADD AgentArguments nvarchar(max) NOT NULL DEFAULT '[]';
             IF OBJECT_ID('dbo.CatalogDefaults') IS NULL
             BEGIN
                 CREATE TABLE dbo.CatalogDefaults (Id int PRIMARY KEY CHECK (Id=1), SourceId uniqueidentifier NULL, ModelId uniqueidentifier NULL);
@@ -103,8 +107,10 @@ public sealed class SqlDataStore
             command.CommandText="INSERT dbo.ReviewProfiles (Id,Settings) SELECT @id,@settings WHERE NOT EXISTS(SELECT 1 FROM dbo.ReviewProfiles WHERE Id=@id)";
             Add(command,"@id",profile.Id); Add(command,"@settings",JsonSerializer.Serialize(profile)); command.ExecuteNonQuery();
         }
-        SqlSchemaMigrations.Apply(connection, AgenticSchema.Foundation, AgenticSchema.Durability, AgenticSchema.Calibration, AgenticSchema.RepositoryAccess, AgenticSchema.RepositoryEvidence, AgenticSchema.BusinessKnowledge,ReviewMemorySchema.Migration);
+        SqlSchemaMigrations.Apply(connection, AgenticSchema.Foundation, AgenticSchema.Durability, AgenticSchema.Calibration, AgenticSchema.RepositoryAccess, AgenticSchema.RepositoryEvidence, AgenticSchema.BusinessKnowledge,ReviewMemorySchema.Migration,FindingJudgmentSchema.Migration,AgenticSchema.Orchestration,AgenticSchema.ModelProtocol,RepairSchema.Migration,SandboxValidationSchema.Migration,RepairSchema.CorrectionBudget,EvaluationSchema.Migration,EvaluationSchema.ItemVersions,AdaptiveTuningSchema.Migration,RepositoryRetentionSchema.Migration,RepositoryReviewDefaultsSchema.Migration,NativeReviewPipelineSchema.Migration,NativeReviewPipelineSchema.Budgets);
+        SqlSchemaMigrations.Apply(connection,InvestigationSafety.Migration);
         FindingIdentity.Backfill(connection,protection);
+        CaptureMissingAssessments(connection);
     }
 
     public ConnectionCatalog ReadCatalog()
@@ -131,7 +137,7 @@ public sealed class SqlDataStore
             if (reader.GetString(1) == "Source")
                 result.Sources.Add(new SourceConnection { Id=reader.GetGuid(0), Name=reader.GetString(2), Provider=reader.GetString(3), BaseUrl=reader.GetString(4), Enabled=reader.GetBoolean(6), Token=secret, CredentialRevision=reader.GetString(reader.GetOrdinal("CredentialRevision")) });
             else
-                result.Models.Add(new AiConnection { Id=reader.GetGuid(0), Name=reader.GetString(2), Provider=reader.GetString(3), Endpoint=reader.GetString(4), Model=reader.GetString(5), Enabled=reader.GetBoolean(6), SupportsJsonSchema=reader.GetBoolean(7), ApiKey=secret, CredentialRevision=reader.GetString(reader.GetOrdinal("CredentialRevision")) });
+                result.Models.Add(new AiConnection { Id=reader.GetGuid(0), Name=reader.GetString(2), Provider=reader.GetString(3), Endpoint=reader.GetString(4), Model=reader.GetString(5), Enabled=reader.GetBoolean(6), SupportsJsonSchema=reader.GetBoolean(7), ApiKey=secret, CredentialRevision=reader.GetString(reader.GetOrdinal("CredentialRevision")), AgentCommand=reader.GetString(reader.GetOrdinal("AgentCommand")), AgentArguments=reader.GetString(reader.GetOrdinal("AgentArguments")) });
         }
         reader.NextResult();
         if (reader.Read()) { result.DefaultSourceId = reader.IsDBNull(0) ? null : reader.GetGuid(0); result.DefaultModelId = reader.IsDBNull(1) ? null : reader.GetGuid(1); }
@@ -152,16 +158,18 @@ public sealed class SqlDataStore
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand(); command.Transaction = transaction;
         command.CommandText = "DELETE dbo.Connections"; command.ExecuteNonQuery();
-        void Insert(Guid id, string kind, string name, string provider, string endpoint, string model, bool enabled, bool schema, string secret, string revision="legacy")
+        void Insert(Guid id, string kind, string name, string provider, string endpoint, string model, bool enabled, bool schema,
+            string secret, string revision="legacy", string agentCommand="", string agentArguments="[]")
         {
             command.Parameters.Clear();
-            command.CommandText = "INSERT dbo.Connections VALUES (@id,@kind,@name,@provider,@endpoint,@model,@enabled,@schema,@secret,@revision)";
+            command.CommandText = "INSERT dbo.Connections (Id,Kind,Name,Provider,Endpoint,Model,Enabled,SupportsJsonSchema,ProtectedSecret,CredentialRevision,AgentCommand,AgentArguments) VALUES (@id,@kind,@name,@provider,@endpoint,@model,@enabled,@schema,@secret,@revision,@agentCommand,@agentArguments)";
             Add(command,"@revision",revision);
+            Add(command,"@agentCommand",agentCommand); Add(command,"@agentArguments",agentArguments);
             Add(command,"@id",id); Add(command,"@kind",kind); Add(command,"@name",name); Add(command,"@provider",provider); Add(command,"@endpoint",endpoint); Add(command,"@model",model); Add(command,"@enabled",enabled); Add(command,"@schema",schema); Add(command,"@secret",secret.Length == 0 ? "" : secrets.Protect(secret));
             command.ExecuteNonQuery();
         }
         foreach (var s in catalog.Sources) Insert(s.Id,"Source",s.Name,s.Provider,s.BaseUrl,"",s.Enabled,false,s.Token,s.CredentialRevision);
-        foreach (var m in catalog.Models) Insert(m.Id,"Model",m.Name,m.Provider,m.Endpoint,m.Model,m.Enabled,m.SupportsJsonSchema,m.ApiKey,m.CredentialRevision);
+        foreach (var m in catalog.Models) Insert(m.Id,"Model",m.Name,m.Provider,m.Endpoint,m.Model,m.Enabled,m.SupportsJsonSchema,m.ApiKey,m.CredentialRevision,m.AgentCommand,m.AgentArguments);
         command.Parameters.Clear();
         command.CommandText = "UPDATE dbo.CatalogDefaults SET SourceId=@source, ModelId=@model,Initialized=1 WHERE Id=1";
         Add(command,"@source",catalog.DefaultSourceId); Add(command,"@model",catalog.DefaultModelId);
@@ -201,6 +209,8 @@ public sealed class SqlDataStore
             Add(command,"@id",id); Add(command,"@category",f.Category); Add(command,"@severity",f.Severity); Add(command,"@confidence",f.Confidence); Add(command,"@file",f.File); Add(command,"@line",f.Line); Add(command,"@title",f.Title); Add(command,"@description",f.Description); Add(command,"@suggestion",f.Suggestion); Add(command,"@details",JsonSerializer.Serialize(f));
             command.ExecuteNonQuery();
         }
+        BehaviorAssessmentStore.Capture(command,protection,id);
+        ReviewLeaseContext.Guard(command,id);
         transaction.Commit();
     }
 
@@ -209,6 +219,14 @@ public sealed class SqlDataStore
         using var connection=Open(); using var command=connection.CreateCommand();
         command.CommandText="SELECT COUNT(*) FROM dbo.ReviewRuns WHERE (@status='' OR Status=@status)"; Add(command,"@status",status);
         return (int)command.ExecuteScalar()!;
+    }
+
+    public ReviewFinding? ReadFinding(Guid reviewId,Guid findingUid)
+    {
+        using var connection=Open();using var command=connection.CreateCommand();
+        command.CommandText="SELECT Category,Severity,Confidence,FilePath,Line,Title,Description,Suggestion,Details,FindingUid FROM dbo.Findings WHERE ReviewId=@run AND FindingUid=@uid AND COALESCE(DATALENGTH(Details),DATALENGTH(Description)+DATALENGTH(Suggestion)+DATALENGTH(Title))<=1048576";
+        Add(command,"@run",reviewId);Add(command,"@uid",findingUid);using var reader=command.ExecuteReader();if(!reader.Read()) return null;
+        return (!reader.IsDBNull(8)?JsonSerializer.Deserialize<ReviewFinding>(reader.GetString(8))!:new(reader.GetString(0),reader.GetString(1),reader.GetDouble(2),reader.GetString(3),reader.GetInt32(4),reader.GetString(5),reader.GetString(6),reader.GetString(7))) with {FindingUid=reader.GetGuid(9)};
     }
 
     public IReadOnlyList<ReviewRun> History(int skip = 0, int take = 100, string status = "", Guid? id = null, bool includeDetails = true)
@@ -236,11 +254,15 @@ public sealed class SqlDataStore
     {
         using var connection=Open();
         using var transaction=connection.BeginTransaction();
+        var result=DeleteReview(connection,transaction,id);transaction.Commit();return result;
+    }
+    internal ReviewDeleteResult DeleteReview(SqlConnection connection,SqlTransaction transaction,Guid id)
+    {
         using var command=connection.CreateCommand(); command.Transaction=transaction;
 
         command.CommandText="SELECT COUNT(*) FROM dbo.ReviewJobs WITH(UPDLOCK,HOLDLOCK) WHERE RunId=@id AND State='Running' AND LeaseExpiresUtc>SYSUTCDATETIME()";
         Add(command,"@id",id);
-        if((int)command.ExecuteScalar()!>0) { transaction.Rollback(); return ReviewDeleteResult.Running; }
+        if((int)command.ExecuteScalar()!>0) return ReviewDeleteResult.Running;
         command.Parameters.Clear();
 
         // قفل به‌روزرسانی تا بین بررسی وضعیت و حذف، Worker نتواند وضعیت را تغییر دهد.
@@ -249,24 +271,27 @@ public sealed class SqlDataStore
         string status; Guid connectionId;
         using (var reader=command.ExecuteReader())
         {
-            if(!reader.Read()) { reader.Close(); transaction.Rollback(); return ReviewDeleteResult.NotFound; }
+            if(!reader.Read()) return ReviewDeleteResult.NotFound;
             status=reader.GetString(0);
             connectionId=JsonSerializer.Deserialize<MergeRequestItem>(reader.GetString(1))!.ConnectionId;
         }
-        if(status=="Running") { transaction.Rollback(); return ReviewDeleteResult.Running; }
+        if(status=="Running") return ReviewDeleteResult.Running;
 
         // ترتیب حذف: وابستگی‌ها پیش از والد تا کلیدهای خارجی نقض نشوند.
+        command.CommandText=AdaptiveTuningSchema.RevokeDependencies; command.ExecuteNonQuery();
+        command.CommandText=EvaluationSchema.RevokeDependencies; command.ExecuteNonQuery();
+        command.CommandText=RepairSchema.DeleteDependencies; command.ExecuteNonQuery();
+        command.CommandText=NativeReviewPipelineSchema.DeleteDependencies; command.ExecuteNonQuery();
         command.CommandText=AgenticSchema.DeleteRunDependencies; command.ExecuteNonQuery();
         command.CommandText=ReviewMemorySchema.DeleteDependencies;command.ExecuteNonQuery();
+        command.CommandText=FindingJudgmentSchema.DeleteDependencies;command.ExecuteNonQuery();
         command.CommandText="DELETE dbo.Findings WHERE ReviewId=@id; DELETE dbo.FindingIdentities WHERE ReviewId=@id"; command.ExecuteNonQuery();
         command.CommandText="DELETE dbo.ReviewEvents WHERE ReviewId=@id"; command.ExecuteNonQuery();
         command.CommandText="DELETE dbo.SourceSnapshots WHERE ConnectionId=@connection AND Scope LIKE '%:' + CONVERT(nvarchar(36),@id)";
         command.Parameters.Clear(); Add(command,"@connection",connectionId); Add(command,"@id",id); command.ExecuteNonQuery();
         command.Parameters.Clear();
         command.CommandText="DELETE dbo.ReviewRuns WHERE Id=@id"; Add(command,"@id",id);
-        if(command.ExecuteNonQuery()!=1) { transaction.Rollback(); return ReviewDeleteResult.NotFound; }
-
-        transaction.Commit();
+        if(command.ExecuteNonQuery()!=1) throw new InvalidOperationException("گزارش هنگام حذف تغییر کرد.");
         return ReviewDeleteResult.Deleted;
     }
 
@@ -306,6 +331,14 @@ public sealed class SqlDataStore
     {
         using var connection=Open(); using var command=connection.CreateCommand();
         command.CommandText="UPDATE r SET Status='Interrupted',FinishedUtc=SYSUTCDATETIME(),Note=N'اجرای قبلی با توقف برنامه قطع شد؛ برای بررسی دوباره اجرا کنید.' FROM dbo.ReviewRuns r WHERE Status='Running' AND NOT EXISTS(SELECT 1 FROM dbo.ReviewJobs j WHERE j.RunId=r.Id AND j.State IN ('Queued','Running'))"; command.ExecuteNonQuery();
+        CaptureMissingAssessments(connection);
+    }
+
+    private void CaptureMissingAssessments(SqlConnection connection)
+    {
+        using var select=connection.CreateCommand();select.CommandText="SELECT TOP(128) r.Id FROM dbo.ReviewRuns r WHERE r.Status<>'Running' AND NOT EXISTS(SELECT 1 FROM dbo.BehavioralAssessments a WHERE a.RunId=r.Id) ORDER BY r.StartedUtc DESC";
+        var ids=new List<Guid>();using(var reader=select.ExecuteReader())while(reader.Read())ids.Add(reader.GetGuid(0));
+        foreach(var id in ids){using var tx=connection.BeginTransaction();using var q=connection.CreateCommand();q.Transaction=tx;BehaviorAssessmentStore.Capture(q,protection,id);tx.Commit();}
     }
 
     public void SaveReviewEntry(ReviewEntry entry)

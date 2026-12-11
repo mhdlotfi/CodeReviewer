@@ -74,18 +74,25 @@
         <div class="panel-heading"><div><h2>@(editingModel ? "ویرایش مدل AI" : "افزودن مدل AI")</h2><p>برای هر مدل endpoint، پروتکل و قابلیت پاسخ ساختاریافته را مشخص کنید.</p></div><button class="icon-button" @onclick="Cancel">×</button></div>
         <div class="form-grid">
             <label>نام نمایشی<input @bind="modelDraft.Name" placeholder="مثلاً مدل بازبینی داخلی" /></label>
-            <label>نوع سرویس<select @bind="modelDraft.Provider" @bind:after="ResetModels"><option value="OpenAICompatible">OpenAI-compatible</option><option value="AzureOpenAI">Azure OpenAI</option><option value="Ollama">Ollama (OpenAI API)</option></select></label>
-            <label class="full">نشانی endpoint<input class="ltr-field" @bind="modelDraft.Endpoint" @bind:after="ResetModels" placeholder="https://model.example.com/v1" /></label>
-            <label class="full">کلید API<input class="ltr-field" type="password" @bind="modelDraft.ApiKey" @bind:after="ResetModels" placeholder="@(editingModel ? "برای حفظ کلید قبلی خالی بگذارید" : "کلید را وارد کنید")" autocomplete="new-password" /></label>
+            <label>نوع سرویس<select @bind="modelDraft.Provider" @bind:after="ProviderChanged"><option value="OpenAICompatible">OpenAI-compatible</option><option value="AzureOpenAI">Azure OpenAI</option><option value="Ollama">Ollama (OpenAI API)</option><option value="AgentClientProtocol">Agent Client Protocol (ACP)</option></select></label>
+            @if(!IsAcp) {
+                <label class="full">نشانی endpoint<input class="ltr-field" @bind="modelDraft.Endpoint" @bind:after="ResetModels" placeholder="https://model.example.com/v1" /></label>
+                <label class="full">کلید API<input class="ltr-field" type="password" @bind="modelDraft.ApiKey" @bind:after="ResetModels" placeholder="@(editingModel ? "برای حفظ کلید قبلی خالی بگذارید" : "کلید را وارد کنید")" autocomplete="new-password" /></label>
+            } else {
+                <div class="full notice">CodeReviewer با استاندارد ACP v1 روی stdio ارتباط می‌گیرد. credential و session را خود agent مدیریت می‌کند؛ ثبت این اتصال اجازهٔ اجرای فرمان زیر را می‌دهد.</div>
+                <label class="full">فرمان ACP<input class="ltr-field" @bind="modelDraft.AgentCommand" placeholder="مثلاً opencode یا مسیر کامل executable" /></label>
+                <label class="full">آرگومان‌ها به‌صورت JSON<input class="ltr-field" @bind="modelDraft.AgentArguments" placeholder='["acp"]' /></label>
+            }
             <div class="full model-discovery">
-                <div class="model-discovery-toolbar"><strong>شناسه مدل یا Deployment</strong><button class="button button-secondary" disabled="@(loadingModels || modelDraft.Provider == "AzureOpenAI")" @onclick="LoadModels">@(loadingModels ? "در حال دریافت مدل‌ها…" : "↻ دریافت مدل‌ها از API")</button></div>
+                <div class="model-discovery-toolbar"><strong>شناسه مدل یا Deployment</strong><button class="button button-secondary" disabled="@(loadingModels || modelDraft.Provider == "AzureOpenAI" || IsAcp)" @onclick="LoadModels">@(loadingModels ? "در حال دریافت مدل‌ها…" : "↻ دریافت مدل‌ها از API")</button></div>
                 @if(modelDraft.Provider == "AzureOpenAI") { <p>نام Deployment در Azure را دستی وارد کنید.</p> }
                 else
                 {
                     <label>انتخاب از مدل‌های سرویس<select class="ltr-field" @bind="modelDraft.Model" disabled="@(availableModels.Count == 0 || manualModel)"><option value="">مدل را انتخاب کنید</option>@if(!string.IsNullOrEmpty(modelDraft.Model) && !availableModels.Contains(modelDraft.Model)) { <option value="@modelDraft.Model">@modelDraft.Model (شناسهٔ فعلی)</option> }@foreach(var id in availableModels) { <option value="@id">@id</option> }</select></label>
                     <label class="check-field"><input type="checkbox" @bind="manualModel" /> ورود دستی شناسه</label>
                 }
-                @if(manualModel || modelDraft.Provider == "AzureOpenAI") { <label>شناسهٔ دستی<input class="ltr-field" @bind="modelDraft.Model" placeholder="review-model" /></label> }
+                @if(IsAcp) { <div class="notice">مدل را خود agent و حساب فعال آن انتخاب می‌کند. انتخاب مدل قابل مذاکره در نسخهٔ بعدی از session config خوانده خواهد شد.</div> }
+                else if(manualModel || modelDraft.Provider == "AzureOpenAI") { <label>شناسهٔ دستی<input class="ltr-field" @bind="modelDraft.Model" placeholder="review-model" /></label> }
                 @if(discoveryMessage is not null) { <p role="status">@discoveryMessage</p> }
                 @if(discoveryError is not null) { <div class="notice error" role="alert">@discoveryError</div> }
             </div>
@@ -133,6 +140,8 @@
     private IReadOnlyList<string> availableModels=[];
     private string? discoveryMessage,discoveryError;
     private void ResetModels() { availableModels=[]; discoveryMessage=null; discoveryError=null; }
+    private bool IsAcp => modelDraft?.Provider == "AgentClientProtocol";
+    private void ProviderChanged() { ResetModels(); if(IsAcp) { manualModel=true; modelDraft!.Endpoint="acp+stdio://local"; if(string.IsNullOrWhiteSpace(modelDraft.Model)) modelDraft.Model=AcpAgentChatClient.DefaultModel; modelDraft.ApiKey=""; modelDraft.SupportsJsonSchema=false; } }
     private async Task LoadModels()
     {
         if(modelDraft is null || loadingModels) return;
@@ -158,13 +167,13 @@
 
     protected override void OnInitialized() => Reload();
     private void Reload() => catalog = Store.Snapshot();
-    private static string ProviderName(string kind) => kind switch { "AzureOpenAI" => "Azure OpenAI", "Ollama" => "Ollama", _ => "OpenAI-compatible" };
+    private static string ProviderName(string kind) => kind switch { "AzureOpenAI" => "Azure OpenAI", "Ollama" => "Ollama", "AgentClientProtocol" => "Agent Client Protocol", _ => "OpenAI-compatible" };
     private void ClearStatus() { message = null; error = null; }
     private void ResetDraft() { sourceDraft = null; modelDraft = null; ResetModels(); manualModel=false; }
     private void LoadNewSource() { ClearStatus(); ResetDraft(); editingSource = false; sourceDraft = new SourceConnection { BaseUrl = "https://" }; }
     private void LoadNewModel() { ClearStatus(); ResetDraft(); editingModel = false; modelDraft = new AiConnection(); }
     private void LoadSource(SourceConnection item) { ClearStatus(); ResetDraft(); editingSource = true; sourceDraft = new SourceConnection { Id = item.Id, Name = item.Name, Provider = item.Provider, BaseUrl = item.BaseUrl, Enabled = item.Enabled }; }
-    private void LoadModel(AiConnection item) { ClearStatus(); ResetDraft(); editingModel = true; modelDraft = new AiConnection { Id = item.Id, Name = item.Name, Provider = item.Provider, Endpoint = item.Endpoint, Model = item.Model, SupportsJsonSchema = item.SupportsJsonSchema, Enabled = item.Enabled }; }
+    private void LoadModel(AiConnection item) { ClearStatus(); ResetDraft(); editingModel = true; modelDraft = new AiConnection { Id = item.Id, Name = item.Name, Provider = item.Provider, Endpoint = item.Endpoint, Model = item.Model, SupportsJsonSchema = item.SupportsJsonSchema, Enabled = item.Enabled, AgentCommand=item.AgentCommand, AgentArguments=item.AgentArguments }; manualModel=IsAcp; }
     private void SaveSource() { try { Store.Upsert(sourceDraft!); Cancel(); Reload(); ClearStatus(); message = "اتصال سورس کنترل ذخیره شد."; } catch (Exception ex) { error = ex.Message; } }
     private void SaveModel() { try { Store.Upsert(modelDraft!); Cancel(); Reload(); ClearStatus(); message = "مدل AI ذخیره شد."; } catch (Exception ex) { error = ex.Message; } }
     private void SetDefaultSource(Guid id) { try { Store.SetDefaultSource(id); Reload(); ClearStatus(); message = "سورس کنترل پیش‌فرض تغییر کرد."; } catch (Exception ex) { error = ex.Message; } }

@@ -9,6 +9,27 @@ namespace CodeReviewer.Web.Tests;
 
 public class AgenticCalibrationTests
 {
+    [SqlServerFact]
+    public async Task ConfiguredOutputProbeStaysWithinServerBudgetAndDoesNotPromoteTruncatedOutput()
+    {
+        foreach(var (output,ceiling) in new[]{(4096,12000),(8192,20000)})
+        foreach(var truncated in new[]{false,true})
+        {
+            using var fixture=new AgenticSqlDatabase();var db=fixture.CreateStore();var catalog=new ConnectionCatalogStore(fixture.Protection,fixture.Configuration,db);
+            var model=Model();catalog.Upsert(model);model=catalog.Snapshot().Models.Single();var factory=new ScriptedProviderFactory();
+            factory.Add(HttpStatusCode.OK,Reply());factory.Add(HttpStatusCode.OK,Reply("{\"ok\":true,\"message\":\"connected\"}"));
+            factory.Add(HttpStatusCode.BadRequest,"{\"error\":{\"code\":\"unsupported_parameter\"}}");
+            factory.Add(HttpStatusCode.OK,Reply("{\"Action\":\"Complete\"}"));
+            factory.Add(HttpStatusCode.OK,Reply(truncated?"":"OK",truncated?"length":"stop"));
+            var settings=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{{"Calibration:ObservedOutputProbeTokens",output.ToString()},{"Calibration:MaxProbeTokens",ceiling.ToString()}}).Build();
+            var result=await new ModelCapabilityProfiler(new(fixture.Configuration),catalog,factory,configuration:settings)
+                .ProfileAsync(ModelCapabilityStore.Identity(model),new(),default);
+            Assert.Equal(5,result.ProbeRequests);Assert.InRange(result.ProbeReservedTokens,1,ceiling);
+            using var last=JsonDocument.Parse(factory.RequestBodies.Last());Assert.Equal(output,last.RootElement.GetProperty("max_tokens").GetInt32());
+            Assert.Equal(truncated?128:output,result.ObservedOutputTokens);
+            if(!truncated)Assert.True(result.ObservedInputTokens>4000);
+        }
+    }
     private static AiConnection Model(string endpoint="https://example.invalid/v1") => new() {Name="synthetic",Endpoint=endpoint,Model="synthetic",ApiKey="secret-canary",CredentialRevision="revision-1"};
     private static ModelCapabilitySnapshot Capability(AiConnection model,int input=8192,int output=1024) => new(Guid.NewGuid(),ModelCapabilityStore.Identity(model),
         CapabilityStatus.Supported,CapabilityStatus.Unsupported,ModelProtocol.ValidatedPlan,null,input,output,DateTimeOffset.UtcNow,DateTimeOffset.UtcNow.AddDays(1),

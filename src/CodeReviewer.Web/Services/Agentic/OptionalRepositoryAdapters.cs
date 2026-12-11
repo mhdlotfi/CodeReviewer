@@ -18,7 +18,7 @@ public static class OptionalRetrievalFallback
 {
     public static async Task<OptionalRetrievalResult> RunAsync(RepositoryScope scope,string sha,LexicalQuery query,
         IReadOnlySet<OptionalRepositoryAdapterKind> requested,IEnumerable<IOptionalRepositoryAdapter> adapters,
-        Func<string,bool> allowsPath,Func<LexicalQuery,CancellationToken,Task<LexicalRetrievalResult>> lexical,CancellationToken ct)
+        Func<string,bool> allowsPath,Func<LexicalQuery,CancellationToken,Task<LexicalRetrievalResult>> lexical,CancellationToken ct,bool semanticAdmitted=false)
     {
         ct.ThrowIfCancellationRequested();scope.Validate();LexicalEvidence.Validate(query);
         if(sha!=scope.HeadSha && sha!=scope.BaseSha) throw new UnauthorizedAccessException("SHA خارج از محدوده است.");
@@ -28,8 +28,7 @@ public static class OptionalRetrievalFallback
         foreach(var kind in Enum.GetValues<OptionalRepositoryAdapterKind>())
         {
             ct.ThrowIfCancellationRequested();
-            // The evaluation/embedding authorization gate is implemented in task 9.6; no configuration bypass.
-            if(kind==OptionalRepositoryAdapterKind.Semantic || !requested.Contains(kind))
+            if(kind==OptionalRepositoryAdapterKind.Semantic && !semanticAdmitted || !requested.Contains(kind))
             {
                 diagnostics.Add(new(kind,OptionalRepositoryAdapterState.Disabled,kind==OptionalRepositoryAdapterKind.Semantic?"EvaluationGateRequired":"NotRequested"));
                 partial|=requested.Contains(kind);continue;
@@ -59,14 +58,18 @@ public static class OptionalRetrievalFallback
     }
 }
 
-public sealed class OptionalRepositoryRetriever(LexicalRepositoryRetriever lexical,RepositoryPolicyResolver policies,IEnumerable<IOptionalRepositoryAdapter> adapters)
+public sealed class OptionalRepositoryRetriever(LexicalRepositoryRetriever lexical,RepositoryPolicyResolver policies,IEnumerable<IOptionalRepositoryAdapter> adapters,SemanticRetrievalAdmission? semantic=null)
 {
     public async Task<OptionalRetrievalResult> RetrieveAsync(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,string sha,LexicalQuery query,
         CancellationToken ct,IReadOnlySet<OptionalRepositoryAdapterKind>? requested=null)
     {
         policies.Revalidate(user,policy);
-        var result=await OptionalRetrievalFallback.RunAsync(policy.Scope,sha,query,requested ?? new HashSet<OptionalRepositoryAdapterKind>(),adapters,
-            policy.AllowsPath,(q,token)=>{policies.Revalidate(user,policy);return lexical.RetrieveAsync(user,policy,sha,q,token);},ct);
+        requested ??= semantic?.Requested==true?new HashSet<OptionalRepositoryAdapterKind>{OptionalRepositoryAdapterKind.Semantic}:new HashSet<OptionalRepositoryAdapterKind>();
+        var installed=adapters.ToArray();var evaluated=installed.OfType<IEvaluatedSemanticRepositoryAdapter>().Where(a=>a.Kind==OptionalRepositoryAdapterKind.Semantic).ToArray();
+        var admitted=requested?.Contains(OptionalRepositoryAdapterKind.Semantic)==true && evaluated.Length==1 && semantic?.Allows(user,policy,evaluated[0])==true;
+        var result=await OptionalRetrievalFallback.RunAsync(policy.Scope,sha,query,requested ?? new HashSet<OptionalRepositoryAdapterKind>(),installed,
+            policy.AllowsPath,(q,token)=>{policies.Revalidate(user,policy);return lexical.RetrieveAsync(user,policy,sha,q,token);},ct,admitted);
+        if(admitted && semantic?.Allows(user,policy,evaluated[0])!=true)throw new UnauthorizedAccessException("شاهد gate semantic لغو شده است.");
         policies.Revalidate(user,policy);return result;
     }
 }

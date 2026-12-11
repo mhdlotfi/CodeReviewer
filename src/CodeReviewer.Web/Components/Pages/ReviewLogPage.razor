@@ -1,12 +1,31 @@
 @page "/reviews/{RunId:guid}/log"
 @inject CodeReviewer.Web.Services.ReviewJobQueue Queue
 @inject CodeReviewer.Web.Services.SqlDataStore Database
+@inject CodeReviewer.Web.Services.Agentic.AgenticRunContextStore Contexts
+@inject CodeReviewer.Web.Services.Agentic.RepositoryAccessStore Access
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Authentication
 <PageTitle>لاگ اجرا | بازبین کد</PageTitle>
 <div class="page-heading"><div><div class="eyebrow">بازبینی / رویدادها</div><h1>لاگ اجرا</h1><p>رویدادهای مدل و انتشار، به ترتیب زمان.</p></div><a class="button button-secondary" href="@($"/reviews/{RunId}")">بازگشت به گزارش</a></div>
+@if(allowed){
 <CodeReviewer.Web.Components.ReviewLiveLog RunId="RunId" />
 @if(Database.ReadReviewLog(RunId)?.Status=="Running") { <button class="button button-secondary" @onclick="Cancel" disabled="@requested">@(requested ? "درخواست توقف ثبت شد" : "توقف بازبینی")</button> }
+}else{<div class="notice">مجوز مشاهده و توقف این بازبینی در دسترس نیست.</div>}
 @code {
     [Parameter] public Guid RunId {get;set;}
     private bool requested;
-    private void Cancel() { Queue.Cancel(RunId); requested=true; }
+    private bool allowed;
+    protected override async Task OnParametersSetAsync()=>allowed=await Authorized();
+    private async Task<bool> Authorized()
+    {
+        var run=Database.History(id:RunId,includeDetails:false).FirstOrDefault();if(run is null)return false;
+        if(run.Profile?.EngineMode!=CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic)return true;
+        try
+        {
+            var user=(await Authentication.GetAuthenticationStateAsync()).User;
+            var context=Contexts.Read(user,RunId);
+            return context is not null || Access.Revision(user,run.MergeRequest.ConnectionId,run.MergeRequest.RepositoryId).HasValue;
+        }
+        catch(UnauthorizedAccessException){return false;}
+    }
+    private async Task Cancel() { allowed=await Authorized();if(allowed){Queue.Cancel(RunId);requested=true;} }
 }

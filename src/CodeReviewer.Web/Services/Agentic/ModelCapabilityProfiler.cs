@@ -5,7 +5,7 @@ using Microsoft.Extensions.AI;
 namespace CodeReviewer.Web.Services.Agentic;
 
 public sealed class ModelCapabilityProfiler(ModelCapabilityStore snapshots, ConnectionCatalogStore catalog,
-    IHttpClientFactory clients, TimeProvider? timeProvider = null) : IModelCapabilityProfiler
+    IHttpClientFactory clients, TimeProvider? timeProvider = null,IConfiguration? configuration=null) : IModelCapabilityProfiler
 {
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private sealed record PlanProbe(string Action);
@@ -27,7 +27,8 @@ public sealed class ModelCapabilityProfiler(ModelCapabilityStore snapshots, Conn
             var parameter = TokenParameter.MaxTokens; var count = 0; long reserved = 0;
             var schema = CapabilityStatus.Unknown; var tools = CapabilityStatus.Unknown; var plan = CapabilityStatus.Unknown;
             var state = ProbeState.Ready; var observedInput = 1; var observedOutput = 128;
-            var maxRequests = Math.Min(6, budget.MaxRequests); var maxTokens = Math.Min(12000, budget.MaxTokens);
+            var maxRequests = Math.Min(6, budget.MaxRequests);
+            var maxTokens = Math.Min(Math.Clamp(configuration?.GetValue<int?>("Calibration:MaxProbeTokens") ?? 12000,12000,24000),budget.MaxTokens);
             async Task<ChatResponse> Probe(string prompt, ChatResponseFormat? format = null, bool native = false)
             {
                 token.ThrowIfCancellationRequested(); model = Authorized();
@@ -37,6 +38,7 @@ public sealed class ModelCapabilityProfiler(ModelCapabilityStore snapshots, Conn
                     Schema: format is ChatResponseFormatJson jsonFormat ? jsonFormat.Schema?.ToString() ?? "" : "",
                     Tools: native ? JsonSerializer.Serialize(options.Tools!.Cast<AIFunction>().Select(f => new { name=f.Name, description=f.Description, parameters=f.JsonSchema })) : "")) + observedOutput + 128;
                 if (count >= maxRequests || reserved + charge > maxTokens) throw new ModelRequestFailure(ModelErrorKind.BudgetExceeded);
+                TuningBudgetContext.ChargeProbe(charge,identity);
                 count++; reserved += charge; totalRequests = count; totalReserved = reserved;
                 using var chat = ModelDialectClient.Create(model, clients, parameter);
                 var result = await ModelDeadline.RunAsync(t => chat.GetResponseAsync([
@@ -83,7 +85,7 @@ public sealed class ModelCapabilityProfiler(ModelCapabilityStore snapshots, Conn
                         schema==CapabilityStatus.Supported?ChatResponseFormat.ForJsonSchema<PlanProbe>(Json):null)).Text, Json)?.Action == "Complete");
                 if (state == ProbeState.Ready && count < maxRequests)
                 {
-                    observedOutput = 1024;
+                    observedOutput = Math.Clamp(configuration?.GetValue<int?>("Calibration:ObservedOutputProbeTokens") ?? 1024,1024,8192);
                     var paddingOverhead=ModelTokenAccounting.Count(new("Calibration probe. Use synthetic input only.","Synthetic padding: . Reply OK only."));
                     var size=(int)Math.Min(8192,Math.Max(0,maxTokens-reserved-observedOutput-128-paddingOverhead));
                     if(size<256) size=0;

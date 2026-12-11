@@ -39,7 +39,10 @@ public static class ReviewMemorySchema
         """);
     public const string DeleteDependencies="""
         DELETE dbo.BehavioralAssessments WHERE RunId=@id;
-        DELETE dbo.ReviewMemoryEntries WHERE SourceRunId=@id;
+        DECLARE @memoryPurge TABLE(Id uniqueidentifier PRIMARY KEY);
+        WITH roots AS(SELECT Id FROM dbo.ReviewMemoryEntries WHERE SourceRunId=@id UNION ALL SELECT child.Id FROM dbo.ReviewMemoryEntries child JOIN roots parent ON child.SupersedesId=parent.Id WHERE child.SourceRunId<>@id)
+        INSERT @memoryPurge SELECT DISTINCT Id FROM roots OPTION(MAXRECURSION 100);
+        DELETE m FROM dbo.ReviewMemoryEntries m JOIN @memoryPurge p ON p.Id=m.Id;
         DELETE f FROM dbo.FindingFeedback f JOIN dbo.FindingIdentities i ON i.FindingUid=f.FindingUid WHERE i.ReviewId=@id;
         """;
 }

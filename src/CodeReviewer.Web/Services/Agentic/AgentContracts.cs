@@ -50,7 +50,7 @@ internal static class ContractGuard
 }
 
 public enum ReviewEngineMode { Legacy, Agentic }
-public enum AgentRole { ContextScout, DomainReviewer, FindingVerifier, RepairAgent }
+public enum AgentRole { ContextScout, DomainReviewer, FindingVerifier, RepairAgent, Orchestrator }
 public enum AgentTaskState { Pending, Ready, Running, Succeeded, RetryPending, Failed, Cancelled, BudgetExceeded, Unsupported }
 public enum AgentActionKind { CreateTask, RequestEvidence, RequestVerification, RequestRepair, Complete, NeedKnowledge }
 public enum CapabilityStatus { Unknown, Supported, Unsupported, Unavailable }
@@ -106,7 +106,7 @@ public sealed record ModelIdentity(Guid ConnectionId, string Provider, string En
         ContractGuard.Id(ConnectionId);
         ContractGuard.Require(ContractGuard.Text(Provider, 40) && ContractGuard.Text(Model, 200)
             && ContractGuard.Text(CredentialRevision, 100) && ContractGuard.Text(AdapterRevision, 100)
-            && Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) && uri.Scheme == "https"
+            && Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) && (uri.Scheme == "https" || uri.Scheme == "acp+stdio")
             && string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment), "هویت مدل معتبر نیست.");
     }
 }
@@ -128,7 +128,7 @@ public sealed record ModelCapabilitySnapshot(Guid Id, ModelIdentity Identity, Ca
         ContractGuard.Enum(Confidence);
         ContractGuard.Require((DeclaredInputTokens is null || DeclaredInputTokens > 0)
             && (DeclaredOutputTokens is null || DeclaredOutputTokens > 0) && ContractGuard.Text(Tokenizer,100)
-            && ProbeRequests is >= 0 and <= 6 && ProbeReservedTokens is >= 0 and <= 12000
+            && ProbeRequests is >= 0 and <= 6 && ProbeReservedTokens is >= 0 and <= 24000
             && (LatencyMilliseconds is null || double.IsFinite(LatencyMilliseconds.Value) && LatencyMilliseconds>=0), "آمار calibration معتبر نیست.");
         ContractGuard.Require((DeclaredContextTokens is null || DeclaredContextTokens > 0) && ObservedInputTokens > 0
             && ObservedOutputTokens > 0 && ExpiresUtc > TestedUtc, "پاکت توان مدل معتبر نیست.");
@@ -185,9 +185,9 @@ public sealed record ReviewContextQuery(RepositoryScope Scope, IReadOnlyList<str
     }
 }
 
-public sealed record RetrievalResult(CoverageState Coverage, IReadOnlyList<EvidenceChunk> Evidence,BusinessKnowledgeResult? Knowledge=null,IReadOnlyList<OptionalAdapterDiagnostic>? Adapters=null) : IAgentContract
+public sealed record RetrievalResult(CoverageState Coverage, IReadOnlyList<EvidenceChunk> Evidence,BusinessKnowledgeResult? Knowledge=null,IReadOnlyList<OptionalAdapterDiagnostic>? Adapters=null,MemorySearchResult? Memory=null) : IAgentContract
 {
-    public void Validate() { ContractGuard.Enum(Coverage); ContractGuard.Items(Evidence); foreach (var item in Evidence) item.Validate();
+    public void Validate() { ContractGuard.Enum(Coverage); ContractGuard.Items(Evidence); foreach (var item in Evidence) item.Validate();Memory?.Validate();
         if(Adapters is not null) {ContractGuard.Require(Adapters.Count<=3 && Adapters.Select(a=>a.Kind).Distinct().Count()==Adapters.Count,"وضعیت adapter معتبر نیست.");foreach(var a in Adapters) {ContractGuard.Enum(a.Kind);ContractGuard.Enum(a.State);ContractGuard.Require(ContractGuard.Text(a.Reason,100),"دلیل adapter معتبر نیست.");}} }
 }
 
@@ -257,7 +257,7 @@ public sealed record TuningCandidate(Guid Id, Guid ParentVersion, TuningState St
     public void Validate()
     {
         ContractGuard.Id(Id); ContractGuard.Id(ParentVersion); ContractGuard.Enum(State); ContractGuard.Items(AssessmentIds);
-        ContractGuard.Require(Changes is not null && Changes.Count is > 0 and <= 10
+        ContractGuard.Require(Changes is not null && Changes.Count<=10 && (Changes.Count>0 || State is TuningState.Rejected or TuningState.PausedInsufficientEvidence)
             && Changes.All(c => Allowed.Contains(c.Key) && c.Value.ValueKind is not JsonValueKind.Undefined)
             && AssessmentIds.All(id => id != Guid.Empty), "تغییر tuning خارج از محدوده است.");
     }
@@ -302,6 +302,7 @@ public sealed record BuildTestResult(Guid ExecutionId, BuildExecutionState State
     }
 }
 public interface IReviewToolGateway { Task<RetrievalResult> InvokeAsync(AuthorizedToolCall call, CancellationToken ct); }
+public interface IBoundReviewTools : IReviewToolGateway { ArtifactReference RegisterArguments(RepositoryToolArguments input); }
 public interface IBuildTestRunner { Task<BuildTestResult> SubmitAsync(BuildTestRequest request, CancellationToken ct); }
 public interface IAdaptiveTuningService
 {

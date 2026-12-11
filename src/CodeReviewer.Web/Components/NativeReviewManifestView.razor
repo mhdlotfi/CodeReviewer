@@ -1,0 +1,17 @@
+@using CodeReviewer.Web.Services.Agentic
+
+<section class="native-manifest" data-state="@Manifest.State">
+    <h3>وضعیت بازبینی Native</h3>
+    <p class="terminal">@StatusText(Manifest.State)</p>
+    <dl><dt>انتخاب‌شده</dt><dd>@Coverage.Selected</dd><dt>کامل</dt><dd>@Coverage.Completed</dd><dt>ناموفق</dt><dd>@Coverage.Failed</dd><dt>waiver</dt><dd>@Coverage.Waived</dd></dl>
+    @if (Coverage.Limitations.Count > 0)
+    { <h4>محدودیت‌ها</h4><ul>@foreach (var reason in Coverage.Limitations.Select(NativeReviewRedactor.SafeCode)) { <li><code>@reason</code></li> }</ul> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReviewPipelineManifestRecord Manifest { get; set; } = default!;
+    [Parameter, EditorRequired] public NativeCoverageSummary Coverage { get; set; } = default!;
+    private static string StatusText(ReviewPipelineManifestState state) => state switch
+    { ReviewPipelineManifestState.Completed => "کامل", ReviewPipelineManifestState.Incomplete => "ناقص — نیازمند بررسی", ReviewPipelineManifestState.Failed => "ناموفق",
+      ReviewPipelineManifestState.TimedOut => "مهلت تمام شد", ReviewPipelineManifestState.Cancelled => "لغوشده", ReviewPipelineManifestState.Stale => "نسخه تغییر کرده", _ => "در حال اجرا" };
+}

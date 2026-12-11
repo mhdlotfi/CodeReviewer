@@ -16,7 +16,8 @@ var protection = builder.Services.AddDataProtection()
     .SetApplicationName("CodeReviewer")
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")));
 if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
-builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
+if(!LocalDevelopmentAuthentication.Add(builder.Services,builder.Configuration,builder.Environment))
+    builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
 builder.Services.AddAuthorization(options =>
 {
     if (!builder.Environment.IsDevelopment())
@@ -30,8 +31,21 @@ builder.Services.AddTransient<ISourceControlProvider, GitHubProvider>();
 builder.Services.AddScoped<SourceControlService>();
 builder.Services.AddScoped<AiReviewService>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewEngineRouter>();
+builder.Services.AddSingleton<CodeReviewer.Web.Services.Agentic.ReviewActor>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AgenticRunContextStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AgenticPublicationGuard>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewPipelineManifestStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewPipelineProjection>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.NativeReviewArtifactStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.INativeReviewPipeline,CodeReviewer.Web.Services.Agentic.NativeReviewPipeline>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewSelectionWaiverService>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.RepositoryRuleCandidateImporter>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewPipelineGroupStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.NativeReviewBudgetStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.IAgenticReviewEngine,CodeReviewer.Web.Services.Agentic.AgenticReviewEngine>();
 builder.Services.AddScoped(sp=>sp.GetRequiredService<SqlDataStore>().CreateReviewStepStore());
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewModelExecutor>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.IReviewModelExecutor>(sp=>sp.GetRequiredService<CodeReviewer.Web.Services.Agentic.ReviewModelExecutor>());
 builder.Services.AddSingleton<CodeReviewer.Web.Services.Agentic.ModelCapabilityStore>();
 builder.Services.AddSingleton<CodeReviewer.Web.Services.Agentic.ModelBudgetStore>();
 builder.Services.AddSingleton<CodeReviewer.Web.Services.Agentic.RepositoryAccessStore>();
@@ -44,13 +58,40 @@ builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.OptionalRepositoryR
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AuthorizedEvidenceDelivery>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.BusinessRuleStore>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewMemoryStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.FindingJudgmentStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewMemorySearch>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.MemoryRevalidator>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewMemoryLifecycle>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.RepositoryRetentionStore>();
+builder.Services.AddHostedService<CodeReviewer.Web.Services.Agentic.RepositoryRetentionWorker>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.BusinessKnowledgeRetriever>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewToolGateway>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.OrchestratorSchedulerStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.IReviewPlanner,CodeReviewer.Web.Services.Agentic.ModelReviewPlanner>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewOrchestrator>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.SpecialistAgentRunner>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.CitationValidator>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.FindingVerificationService>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.FindingAnchorResolver>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AnchoredCitationValidator>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.RepairArtifactStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.BuildExecutionStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.RemoteSandboxClient>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.SandboxPatchValidation>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.EvaluationDatasetStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.IDevelopmentDatasetReader>(sp=>sp.GetRequiredService<CodeReviewer.Web.Services.Agentic.EvaluationDatasetStore>());
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.IndependentEvaluator>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.SemanticRetrievalAdmission>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AdaptivePolicyStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.EndpointLoadStore>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AdaptiveTuningCoordinator>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewTerminalAggregator>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ModelCapabilityProfiler>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.CalibratedModelRuntime>();
 builder.Services.AddScoped<ReviewPublicationService>();
 builder.Services.AddSingleton<ReviewJobQueue>();
+builder.Services.AddScoped<ReviewStartService>();
+builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.RepositoryReviewDefaults>();
 builder.Services.AddHostedService<ReviewWorker>();
 builder.Services.AddScoped<ModelDiscoveryService>();
 builder.Services.AddScoped<ReviewWorkspaceService>();
@@ -58,6 +99,60 @@ builder.Services.AddScoped<ReviewWorkspaceService>();
 var app = builder.Build();
 var database = app.Services.GetRequiredService<SqlDataStore>();
 database.Initialize();
+if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["StartLocalAgenticReview"],out var localAgenticReviewId))
+{
+    using var scope=app.Services.CreateScope();using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(2));
+    await CodeReviewer.Web.Services.Agentic.LocalAgenticReviewStart.StartAsync(scope.ServiceProvider,builder.Configuration,
+        database.History(id:localAgenticReviewId).Single(),timeout.Token);
+    return;
+}
+if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["TestSpecialists"],out var specialistReviewId))
+{
+    using var scope=app.Services.CreateScope();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(100));
+    await CodeReviewer.Web.Services.Agentic.SpecialistSmoke.RunAsync(scope.ServiceProvider,builder.Configuration,database.History(id:specialistReviewId).Single(),timeout.Token);return;
+}
+if(builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("InspectPlannerCapability"))
+{
+    var catalog=app.Services.GetRequiredService<ConnectionCatalogStore>().Snapshot();
+    var model=catalog.Models.Single(m=>m.Id==catalog.DefaultModelId && m.Enabled);
+    var capability=app.Services.GetRequiredService<CodeReviewer.Web.Services.Agentic.ModelCapabilityStore>().Read(CodeReviewer.Web.Services.Agentic.ModelCapabilityStore.Identity(model));
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new{Diagnostic="PlannerCapabilityMetadata",Available=capability is not null,capability?.ObservedInputTokens,capability?.ObservedOutputTokens,Plan=capability?.Plan.ToString(),ModelCalls=0}));return;
+}
+if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["TestOrchestrator"],out var orchestratorReviewId))
+{
+    using var scope=app.Services.CreateScope();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(100));
+    await CodeReviewer.Web.Services.Agentic.OrchestratorSmoke.RunAsync(scope.ServiceProvider,builder.Configuration,database.History(id:orchestratorReviewId).Single(),timeout.Token);return;
+}
+if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["TestPlannerProtocol"],out var plannerProtocolId))
+{
+    using var scope=app.Services.CreateScope();
+    CodeReviewer.Web.Services.Agentic.PlannerProtocolSmoke.Run(scope.ServiceProvider,builder.Configuration,database.History(id:plannerProtocolId).Single());return;
+}
+if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["TestMemoryStage"],out var memoryStageId))
+{
+    using var scope=app.Services.CreateScope();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+    await CodeReviewer.Web.Services.Agentic.MemoryStageSmoke.RunAsync(scope.ServiceProvider,builder.Configuration,database.History(id:memoryStageId).Single(),timeout.Token);return;
+}
+if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["TestMemorySearch"],out var searchReviewId))
+{
+    using var scope=app.Services.CreateScope();
+    var original=database.History(id:searchReviewId).Single();
+    var user=CodeReviewer.Web.Services.Agentic.EngineeringKnowledgeSetup.LocalOwner(builder.Configuration);
+    var path=builder.Configuration["MemorySearchPath"] ?? original.Findings.First().File;
+    var policy=scope.ServiceProvider.GetRequiredService<CodeReviewer.Web.Services.Agentic.RepositoryPolicyResolver>().Resolve(user,
+        new(original.MergeRequest.ConnectionId,original.MergeRequest.RepositoryId,original.MergeRequest.Sha),
+        new(true,new HashSet<CodeReviewer.Web.Services.Agentic.EvidenceSourceKind>{CodeReviewer.Web.Services.Agentic.EvidenceSourceKind.ReviewMemory},[],20,24000));
+    var result=scope.ServiceProvider.GetRequiredService<CodeReviewer.Web.Services.Agentic.ReviewMemorySearch>().Search(user,policy,new([path],[],[],[],[],[],10,12000));
+    var passed=result.Hits.Any(h=>h.Entry.SourceRunId==original.Id && h.Claim.File==path) && result.Hits.All(h=>h.Entry.Scope.ConnectionId==policy.Scope.ConnectionId && h.Entry.Scope.RepositoryId==policy.Scope.RepositoryId && h.NeedsHeadRevalidation);
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {Diagnostic="MemorySearchRealSql",original.MergeRequest.RepositoryId,Hits=result.Hits.Count,result.ScannedCandidates,
+        Coverage=result.Coverage.ToString(),UnverifiedHistorical=result.Hits.Count(h=>h.EffectiveTrust==CodeReviewer.Web.Services.Agentic.MemoryTrust.UnverifiedHistorical),
+        SourceProvenanceCorrect=passed,Passed=passed,ModelCalls=0,PublicationCalls=0,result.Limitations}));Environment.ExitCode=passed?0:1;return;
+}
+if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["TestFindingJudgments"],out var judgmentReviewId))
+{
+    using var scope=app.Services.CreateScope();
+    CodeReviewer.Web.Services.Agentic.FindingJudgmentSmoke.Run(scope.ServiceProvider,builder.Configuration,database.History(id:judgmentReviewId).Single());return;
+}
 if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["ImportHistoricalMemory"],out var memoryReviewId))
 {
     using var scope=app.Services.CreateScope();
@@ -180,7 +275,7 @@ if(builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("
     var identity=CodeReviewer.Web.Services.Agentic.ModelCapabilityStore.Identity(model);
     if(builder.Configuration.GetValue<bool>("ReprofileModel")) scope.ServiceProvider.GetRequiredService<CodeReviewer.Web.Services.Agentic.ModelCapabilityStore>().Invalidate(identity);
     var result=await scope.ServiceProvider.GetRequiredService<CodeReviewer.Web.Services.Agentic.ModelCapabilityProfiler>()
-        .ProfileAsync(identity,new(MaxRequests:6,MaxTokens:12000,TimeoutSeconds:120),CancellationToken.None);
+        .ProfileAsync(identity,new(MaxRequests:6,MaxTokens:Math.Clamp(builder.Configuration.GetValue<int?>("Calibration:MaxProbeTokens") ?? 12000,12000,24000),TimeoutSeconds:120),CancellationToken.None);
     var diagnosticJson=new System.Text.Json.JsonSerializerOptions();diagnosticJson.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {result.Id,result.ProbeState,result.Schema,result.Tools,result.Plan,
         result.Protocol,result.TokenParameter,result.ObservedInputTokens,result.ObservedOutputTokens,result.ProbeRequests,result.ProbeReservedTokens,result.ExpiresUtc},diagnosticJson));
@@ -294,6 +389,25 @@ app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+app.MapReviewStart();
+LocalDevelopmentAuthentication.Map(app);
+app.MapGet("/reviews/{run:guid}/repairs/{proposal:guid}/download",async (Guid run,Guid proposal,HttpContext http,
+    CodeReviewer.Web.Services.Agentic.AgenticRunContextStore contexts,CodeReviewer.Web.Services.Agentic.RepairArtifactStore repairs,
+    CodeReviewer.Web.Services.Agentic.RepositorySourceReader reader,SqlDataStore db)=>
+{
+    try
+    {
+        var context=contexts.Read(http.User,run);if(context is null)return Results.NotFound();
+        var policy=context.Policy();var review=db.History(id:run,includeDetails:false).Single();
+        var head=await reader.ObserveRequestHeadAsync(http.User,policy,review.MergeRequest.Number,http.RequestAborted);
+        if(head is null)return Results.Conflict(new{Message="نسخهٔ جاری درخواست قابل تأیید نیست؛ دریافت اصلاح متوقف شد."});
+        var download=repairs.Download(http.User,policy,run,proposal,head);
+        http.Response.Headers.CacheControl="no-store";http.Response.Headers["X-Content-Type-Options"]="nosniff";
+        return Results.File(download.Content,download.ContentType,download.FileName);
+    }
+    catch(UnauthorizedAccessException){return Results.Forbid();}
+    catch(KeyNotFoundException){return Results.NotFound();}
+}).RequireAuthorization();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

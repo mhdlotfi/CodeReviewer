@@ -10,6 +10,7 @@ public sealed partial class GitLabProvider
 {
     public async Task<string> PublishReviewAsync(SourceConnection connection, ReviewRun run, CancellationToken ct)
     {
+        Agentic.AgenticPublicationGuard.EnsureProductionOrigin(run.Origin);
         if(run.Status is not ("Running" or "Completed" or "Incomplete" or "Failed" or "TimedOut" or "Cancelled")) throw new InvalidOperationException("وضعیت بازبینی قابل انتشار نیست.");
         run=run with {Findings=ReviewCommentFormatter.Important(run)};
         using var client = Client(connection);

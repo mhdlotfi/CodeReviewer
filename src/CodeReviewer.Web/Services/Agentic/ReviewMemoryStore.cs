@@ -23,13 +23,13 @@ public sealed class ReviewMemoryStore(IConfiguration config,IDataProtectionProvi
         policies.Revalidate(user,policy);
         if(!policy.Policy.Enabled || !policy.Policy.Sources.Contains(EvidenceSourceKind.ReviewMemory)) throw new UnauthorizedAccessException("حافظه در سیاست مجاز نیست.");
     }
-    private ReviewRun Source(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,Guid run)
+    private ReviewRun Source(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,Guid run,bool includeFindings=true)
     {
-        Authorize(user,policy);var source=database.History(id:run).Single();
+        Authorize(user,policy);var source=database.History(id:run,includeDetails:false).Single();
         if(source.MergeRequest.ConnectionId!=policy.Scope.ConnectionId || source.MergeRequest.RepositoryId!=policy.Scope.RepositoryId)
             throw new UnauthorizedAccessException("سابقه از مخزن مجاز نیست.");
         if(source.Status=="Running") throw new InvalidOperationException("ورود حافظه از اجرای فعال مجاز نیست.");
-        return source;
+        return includeFindings?database.History(id:run).Single():source;
     }
     private void Guard(SqlCommand q,ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,Guid run)
     {
@@ -47,7 +47,7 @@ public sealed class ReviewMemoryStore(IConfiguration config,IDataProtectionProvi
     {
         if(!owner.IsInRole("Admin")) throw new UnauthorizedAccessException("ورود سوابق به مجوز مالک نیاز دارد.");
         var source=Source(owner,policy,run);
-        if(new[]{"evaluation","comparison","calibration","probe","smoke","diagnostic"}.Any(p=>source.Origin.Contains(p,StringComparison.OrdinalIgnoreCase))) return new(0,0,0,true);
+        if(MemoryJudgmentTrust.ExcludedOrigin(source.Origin)) return new(0,0,0,true);
         RepositoryReadGuard.Scope(source.MergeRequest.RepositoryId,source.MergeRequest.Sha);
         if(source.Findings.Count>1000) throw new ArgumentException("تعداد یافته‌های سابقه بیش از سقف است.");
         using var c=new SqlConnection(SqlConnections.ConnectionString(config));c.Open();using var tx=c.BeginTransaction();using var q=c.CreateCommand();q.Transaction=tx;
@@ -68,11 +68,12 @@ public sealed class ReviewMemoryStore(IConfiguration config,IDataProtectionProvi
         }
         Guard(q,owner,policy,run);tx.Commit();Authorize(owner,policy);return new(imported,existing,filtered,false);
     }
-    public IReadOnlyList<HistoricalMemoryRecord> ReadHistorical(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,Guid run)
+    public IReadOnlyList<HistoricalMemoryRecord> ReadHistorical(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,Guid run,Guid? findingUid=null)
     {
-        var source=Source(user,policy,run);using var c=new SqlConnection(SqlConnections.ConnectionString(config));c.Open();using var tx=c.BeginTransaction();using var q=c.CreateCommand();q.Transaction=tx;Guard(q,user,policy,run);
+        var source=Source(user,policy,run,false);using var c=new SqlConnection(SqlConnections.ConnectionString(config));c.Open();using var tx=c.BeginTransaction();using var q=c.CreateCommand();q.Transaction=tx;Guard(q,user,policy,run);
         q.Parameters.Clear();q.Parameters.AddWithValue("@run",run);q.Parameters.AddWithValue("@connection",policy.Scope.ConnectionId);q.Parameters.AddWithValue("@repo",policy.Scope.RepositoryId);
-        q.CommandText="SELECT Id,FindingUid,ContentHash,ProtectedClaim,HeadSha,SourceVersion FROM dbo.ReviewMemoryEntries WHERE SourceRunId=@run AND ConnectionId=@connection AND RepositoryId=@repo AND Status='Active' AND Trust='UnverifiedHistorical' AND Origin='HistoricalReview' ORDER BY Id";
+        q.Parameters.Add("@finding",System.Data.SqlDbType.UniqueIdentifier).Value=(object?)findingUid ?? DBNull.Value;
+        q.CommandText="SELECT Id,FindingUid,ContentHash,ProtectedClaim,HeadSha,SourceVersion FROM dbo.ReviewMemoryEntries WHERE SourceRunId=@run AND ConnectionId=@connection AND RepositoryId=@repo AND (@finding IS NULL OR FindingUid=@finding) AND Status='Active' AND Trust='UnverifiedHistorical' AND Origin='HistoricalReview' ORDER BY Id";
         var records=new List<HistoricalMemoryRecord>();using(var reader=q.ExecuteReader()) while(reader.Read())
         {
             var id=reader.GetGuid(0);var record=JsonSerializer.Deserialize<HistoricalMemoryRecord>(Protector(run,id).Unprotect(reader.GetString(3)))!;record.Entry.Validate();

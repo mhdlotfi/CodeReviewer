@@ -6,6 +6,19 @@ namespace CodeReviewer.Web.Tests;
 
 public class AgenticEngineRouterTests
 {
+    private sealed class UnsupportedPlannerEngine:IAgenticReviewEngine
+    {
+        public Task<ReviewResult> ReviewAsync(ReviewInvocation invocation,ReviewEngineSelection selection,CancellationToken ct)
+            =>throw new PlannerProtocolUnavailableException();
+    }
+    [Fact]
+    public async Task UnsupportedPlannerRunsLegacyOnceWithReasonAndFrozenPublicationChoice()
+    {
+        var router=new ReviewEngineRouter(new ConfigurationBuilder().Build(),[new UnsupportedPlannerEngine()]);
+        var invocation=Invocation(ReviewEngineMode.Agentic);var selected=router.Select(ReviewEngineMode.Agentic,new(Enabled:true));var calls=0;
+        var result=await router.DispatchAsync(invocation,selected,(call,_)=>{calls++;Assert.False(call.PublishToMergeRequest);return Task.FromResult(new ReviewResult(call.Request,[],1));},default);
+        Assert.Equal(1,calls);Assert.Equal("PlannerProtocolUnsupported",result.FallbackReason);
+    }
     private sealed class RecordingEngine : IAgenticReviewEngine
     {
         public ReviewInvocation? Received { get; private set; }

@@ -22,7 +22,7 @@ public interface IAgenticReviewEngine
     Task<ReviewResult> ReviewAsync(ReviewInvocation invocation, ReviewEngineSelection selection, CancellationToken ct);
 }
 
-public sealed class ReviewEngineRouter(IConfiguration config, IEnumerable<IAgenticReviewEngine> engines)
+public sealed class ReviewEngineRouter(IConfiguration config, IEnumerable<IAgenticReviewEngine> engines,SqlDataStore? database=null)
 {
     private readonly IAgenticReviewEngine? engine = engines.SingleOrDefault();
 
@@ -32,6 +32,8 @@ public sealed class ReviewEngineRouter(IConfiguration config, IEnumerable<IAgent
         var features = frozen ?? AgenticFeatureSnapshot.Read(config);
         if (requested == ReviewEngineMode.Legacy)
             return new(requested, ReviewEngineMode.Legacy, features, "LegacyRequested", "موتور فعلی انتخاب شده است.");
+        if(config.GetValue<bool>("ReviewEngine:Agentic:DispatchPaused"))
+            return new(requested,ReviewEngineMode.Legacy,features,"AgenticDispatchPaused","شروع کار تازهٔ Agentic متوقف است؛ مسیر Legacy اجرا می‌شود.");
         if (!features.Enabled)
             return new(requested, ReviewEngineMode.Legacy, features, "AgenticDisabled", "موتور Agentic غیرفعال است؛ مسیر فعلی اجرا می‌شود.");
         if (engine is null)
@@ -39,7 +41,7 @@ public sealed class ReviewEngineRouter(IConfiguration config, IEnumerable<IAgent
         return new(requested, ReviewEngineMode.Agentic, features, "AgenticAvailable", "موتور Agentic انتخاب شد.");
     }
 
-    public Task<ReviewResult> DispatchAsync(ReviewInvocation invocation, ReviewEngineSelection selection,
+    public async Task<ReviewResult> DispatchAsync(ReviewInvocation invocation, ReviewEngineSelection selection,
         Func<ReviewInvocation, CancellationToken, Task<ReviewResult>> legacy, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -50,8 +52,20 @@ public sealed class ReviewEngineRouter(IConfiguration config, IEnumerable<IAgent
         {
             if (!selection.Features.Enabled || engine is null)
                 throw new InvalidOperationException("موتور انتخاب‌شده در دسترس نیست.");
-            return engine.ReviewAsync(invocation, selection, ct);
+            try{return await engine.ReviewAsync(invocation, selection, ct);}
+            catch(PlannerProtocolUnavailableException)
+            {
+                ct.ThrowIfCancellationRequested();
+                async Task Started(Guid run)
+                {
+                    if(invocation.OnStarted is not null)await invocation.OnStarted(run);
+                    database?.SaveSnapshot(invocation.Request.ConnectionId,$"engine:{run}",selection with{Selected=ReviewEngineMode.Legacy,ReasonCode="PlannerProtocolUnsupported",Reason="مدل planner پروتکل قابل استفاده ندارد؛ مسیر Legacy اجرا شد."});
+                    database?.AppendReviewEvent(run,"مدل planner پروتکل قابل استفاده ندارد؛ مسیر Legacy اجرا شد.","Warning");
+                }
+                var result=await legacy(invocation with{OnStarted=Started},ct);
+                return result with{FallbackReason="PlannerProtocolUnsupported"};
+            }
         }
-        return legacy(invocation, ct);
+        return await legacy(invocation, ct);
     }
 }

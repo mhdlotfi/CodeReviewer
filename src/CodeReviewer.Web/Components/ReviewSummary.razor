@@ -5,7 +5,7 @@
         <div class="report-verdict">
             <span class="report-kicker">خلاصهٔ گزارش</span>
             <h2>@ReviewDecision.Title(Run)</h2>
-            <p>@(findings.Count == 0 ? "در بخش بررسی‌شده ایراد مهمی شناسایی نشد." : $"{findings.Count} ایراد قابل اقدام در {findings.Select(f => f.File).Distinct().Count()} فایل شناسایی شد.")</p>
+            <p>@(findings.Count == 0 ? Run.FilesReviewed == 0 ? "هنوز هیچ فایلی با پوشش کامل بازبینی نشده است؛ دربارهٔ نبود ایراد نمی‌توان نتیجه گرفت." : "در بخش بررسی‌شده ایراد مهمی شناسایی نشد." : $"{findings.Count} ایراد قابل اقدام در {findings.Select(f => f.File).Distinct().Count()} فایل شناسایی شد.")</p>
             @if (Run.Status != "Completed") { <p class="report-warning">این نتیجه موقت یا ناقص است؛ تکمیل بازبینی لازم است.</p> }
         </div>
         <div class="report-metrics">
@@ -63,7 +63,7 @@
             @if (!impact.ContextConfigured || impact.UnmappedFiles > 0) { <p class="report-warning">نگاشت قابلیت‌ها کامل نیست؛ اثر تغییرات خارج از نقشهٔ مخزن باید بررسی شود.</p> }
             @if (impact.Direct.Count == 0 && impact.ContextConfigured) { <p>قابلیت منطبق با نقشه شناسایی نشد.</p> }
         }
-        else { <p>این اجرای قدیمی تحلیل اثر ساختاریافته ندارد؛ بازبینی تازه لازم است.</p> }
+        else { <p>تحلیل اثر برای این اجرا موجود نیست.</p> }
     </section>
     <section id="report-tests" class="report-section report-surface">
         <div class="report-section-heading"><div><span class="report-kicker">۰۳ / اعتبارسنجی</span><h2>تست دستی رگرسیون</h2><p>سناریوهای پیشنهادی؛ نتیجهٔ اجرای تست ثبت نشده است.</p></div><span class="report-tag">اجرا نشده</span></div>
@@ -85,7 +85,7 @@
     </section>
     <section id="report-readiness" class="report-section report-readiness @(blockers > 0 ? "blocked" : "")">
         <span class="report-kicker">۰۴ / تصمیم انتشار</span><h2>آمادگی انتشار</h2>
-        <p class="report-readiness-title">@(blockers > 0 ? $"{blockers} ایراد مسدودکننده باید پیش از انتشار رفع شود." : "ایراد مسدودکننده‌ای در بخش بررسی‌شده شناسایی نشد.")</p>
+        <p class="report-readiness-title">@(blockers > 0 ? $"{blockers} ایراد مسدودکننده باید پیش از انتشار رفع شود." : Run.Status != "Completed" || Run.FilesReviewed == 0 ? "آمادگی انتشار ارزیابی نشده است؛ بازبینی کامل نیست." : "ایراد مسدودکننده‌ای در بخش بررسی‌شده شناسایی نشد.")</p>
         @if (Run.Status != "Completed") { <p>تکمیل بازبینی لازم است.</p> }
         <p>سناریوهای پیشنهادی اجرا نشده‌اند؛ نتیجه تضمین آمادگی Production نیست.</p>
     </section>

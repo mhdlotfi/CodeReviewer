@@ -2,6 +2,8 @@
 @using CodeReviewer.Web.Services
 @inject SqlDataStore Database
 @inject NavigationManager Navigation
+@inject CodeReviewer.Web.Services.Agentic.AgenticRunContextStore Contexts
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Authentication
 <PageTitle>گزارش بازبینی | بازبین کد</PageTitle>
 <div class="page-heading"><div><div class="eyebrow">بازبینی / گزارش</div><h1>نتیجهٔ بازبینی</h1><p>یافته‌ها، پیامد تغییرات و مسیر پیشنهادی برای اعتبارسنجی.</p></div><a class="button button-secondary" href="/history">سوابق</a></div>
 @if(run is null) { <p>گزارش پیدا نشد.</p> }
@@ -14,6 +16,7 @@ else {
 @if(!string.IsNullOrEmpty(message)) { <div class="notice error">@message</div> }
 @if(!ReviewCommentFormatter.HasUsefulContent(run) && run.Status=="Completed") { <div class="notice">این اجرای قدیمی تحلیل اثر و شواهد ساختاریافته ندارد؛ برای گزارش جدید بازبینی تازه لازم است.</div> }
 else { <ReviewSummary Run="run" /> }
+@if(run.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic){<AgenticReport RunId="RunId" />}
 }
 @code {
 [Parameter] public Guid RunId {get;set;}
@@ -21,14 +24,22 @@ private ReviewRun? run;
 private bool confirmDelete;
 private bool busy;
 private string message="";
-protected override void OnParametersSet()=>run=Database.History(id:RunId).FirstOrDefault();
+protected override async Task OnParametersSetAsync()
+{
+    run=Database.History(id:RunId).FirstOrDefault();
+    if(run?.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic)
+        try{Contexts.Read((await Authentication.GetAuthenticationStateAsync()).User,RunId);}
+        catch(UnauthorizedAccessException){run=null;message="مجوز مشاهدهٔ این بازبینی تغییر کرده است.";}
+}
 private void RequestDelete() { confirmDelete=true; message=""; }
 private void CancelDelete() { confirmDelete=false; }
-private void ConfirmDelete()
+private async Task ConfirmDelete()
 {
     busy=true;
     try
     {
+        if(run?.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic)
+            Contexts.Read((await Authentication.GetAuthenticationStateAsync()).User,RunId);
         var result=Database.DeleteReview(RunId);
         if(result==ReviewDeleteResult.Deleted) { Navigation.NavigateTo("/history"); return; }
         confirmDelete=false;
@@ -36,6 +47,7 @@ private void ConfirmDelete()
             ? "این گزارش در حال اجراست و قابل حذف نیست."
             : "گزارشی برای حذف یافت نشد؛ ممکن است قبلاً حذف شده باشد.";
     }
+    catch(UnauthorizedAccessException){confirmDelete=false;message="مجوز حذف این بازبینی تغییر کرده است.";}
     finally { busy=false; }
 }
 }

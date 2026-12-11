@@ -17,6 +17,7 @@
 <section class="panel"><div class="panel-heading"><h2>تنظیمات @draft.Name</h2><button class="icon-button" aria-label="بستن ویرایشگر" @onclick='()=>Navigation.NavigateTo("/profiles")'>×</button></div>
 <div class="review-form profile-form">
 <label>نام پروفایل<input @bind="draft.Name" maxlength="100" /></label>
+<label>روش بازبینی<select @bind="draft.EngineMode"><option value="Legacy">بازبینی فعلی</option><option value="Agentic">بازبینی Agentic با بررسی زمینه و راستی‌آزمایی مستقل</option></select><small>توان مدل خودکار بررسی می‌شود. اگر پروتکل برنامه‌ریزی پشتیبانی نشود، مسیر فعلی اجرا می‌شود.</small></label>
 <label>مدل پیشنهادی<select @bind="draft.ModelId"><option value="">انتخاب هنگام اجرا</option>@foreach(var m in models) { <option value="@m.Id">@m.Name · @m.Model</option> }</select></label>
 <label>میزان سخت‌گیری<select @bind="draft.Strictness"><option value="Light">سبک؛ مشکلات واضح و مهم</option><option value="Balanced">متعادل؛ مشکلات کاربردی</option><option value="Strict">سخت‌گیرانه؛ بررسی حالت‌های مرزی</option></select></label>
 <label class="check-field"><input type="checkbox" @bind="draft.ReviewDocumentation" />تحلیل مستقل مستندات</label><label class="check-field"><input type="checkbox" @bind="draft.RouteDomains" />ارسال فقط به حوزه‌های مرتبط</label><section class="full domain-settings"><h3>حوزه‌های بازبینی</h3><p>چند حوزه انتخاب کنید. حوزه‌هایی که مدل یکسان دارند با هم بررسی می‌شوند.</p>

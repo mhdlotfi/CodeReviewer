@@ -1,0 +1,20 @@
+@using CodeReviewer.Web.Services.Agentic
+
+<section aria-labelledby="comparison-title">
+    <h3 id="comparison-title">مقایسهٔ دو بازبینی</h3>
+    <p>مخرج پوشش: @ReviewedPathCount مسیر بررسی‌شده از @TotalPathCount مسیر</p>
+    <table><thead><tr><th>شناسه</th><th>وضعیت</th><th>مسیر</th></tr></thead><tbody>
+    @foreach (var item in Items.OrderBy(x => x.Identity, StringComparer.Ordinal))
+    {
+        <tr><td><code>@item.Identity</code></td><td>@Text(item.State)</td><td><code>@(item.After?.Path ?? item.Before?.Path ?? "—")</code></td></tr>
+    }
+    </tbody></table>
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<FindingComparison> Items { get; set; } = [];
+    [Parameter] public int ReviewedPathCount { get; set; }
+    [Parameter] public int TotalPathCount { get; set; }
+    private static string Text(FindingComparisonState state) => state switch
+    { FindingComparisonState.New => "جدید", FindingComparisonState.Persisting => "ادامه‌دار", FindingComparisonState.Resolved => "رفع‌شده", _ => "بررسی‌نشده" };
+}

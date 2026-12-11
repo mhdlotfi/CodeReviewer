@@ -1,6 +1,23 @@
 {
   "$schema": "https://json.schemastore.org/launchsettings.json",
     "profiles": {
+      "agentic": {
+        "commandName": "Project",
+        "dotnetRunMessages": true,
+        "launchBrowser": true,
+        "applicationUrl": "http://localhost:5140",
+        "environmentVariables": {
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "DevelopmentAuthentication__Enabled": "true",
+          "ReviewEngine__Agentic__Enabled": "true",
+          "ReviewEngine__Agentic__Retrieval": "true",
+          "ReviewEngine__Agentic__MaxFiles": "40",
+          "Calibration__ObservedOutputProbeTokens": "8192",
+          "Calibration__MaxProbeTokens": "20000",
+          "ModelConnections__UseProxy": "false",
+          "SourceControlConnections__UseProxy": "false"
+        }
+      },
       "http": {
         "commandName": "Project",
         "dotnetRunMessages": true,

@@ -137,7 +137,7 @@ public static class LexicalEvidence
         foreach(var candidate in diversified)
         {
             if(chosen.Any(c=>c.Chunk.Path==candidate.Chunk.Path && c.Chunk.Sha==candidate.Chunk.Sha && c.Chunk.StartLine<=candidate.Chunk.EndLine && candidate.Chunk.StartLine<=c.Chunk.EndLine)) continue;
-            if(tokens+candidate.Tokens>query.MaxTokens || !files.Contains(candidate.Chunk.Path) && files.Count>=query.MaxFiles) {omitted=true;continue;}
+            if(candidate.Tokens>(AdaptiveExecutionContext.Current?.ChunkSize ?? int.MaxValue) || tokens+candidate.Tokens>query.MaxTokens || !files.Contains(candidate.Chunk.Path) && files.Count>=query.MaxFiles) {omitted=true;continue;}
             chosen.Add(candidate);files.Add(candidate.Chunk.Path);tokens+=candidate.Tokens;
         }
         var limitations=new List<string>{"LexicalCandidatesNotSemanticProof"};

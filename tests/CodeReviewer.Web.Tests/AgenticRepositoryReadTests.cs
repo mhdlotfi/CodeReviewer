@@ -9,6 +9,47 @@ namespace CodeReviewer.Web.Tests;
 
 public class AgenticRepositoryReadTests
 {
+    [Theory]
+    [InlineData("opened",true)]
+    [InlineData("closed",false)]
+    [InlineData("merged",false)]
+    public async Task GitLabCurrentHeadReadsTheExactOpenRequestInsteadOfListingRequests(string state,bool open)
+    {
+        var factory=new CaptureFactory();factory.Add(JsonSerializer.Serialize(new{iid=6,title="synthetic",sha=Sha,state,web_url="https://example.invalid/group/repo/-/merge_requests/6",
+            author=new{name="fixture"},description="",source_branch="feature",target_branch="main"}));
+        var result=await new GitLabProvider(factory).GetOpenRequestAsync(Connection(),"group/repo",6,default);
+        Assert.Equal(open,result is not null);if(open)Assert.Equal(Sha,result!.Sha);
+        Assert.Equal("https://example.invalid/api/v4/projects/group%2Frepo/merge_requests/6",Assert.Single(factory.Urls));
+    }
+    private sealed class HeadProvider:ISourceControlProvider
+    {
+        public string Kind=>"GitLab";public int Calls;public bool Unavailable;
+        public Task<MergeRequestItem?> GetOpenRequestAsync(SourceConnection c,string repo,int number,CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();if(++Calls==1 || Unavailable)throw new HttpRequestException("synthetic outage");
+            return Task.FromResult<MergeRequestItem?>(new(c.Id,repo,number,"synthetic",Sha,"https://example.invalid","fixture"));
+        }
+        public Task<IReadOnlyList<MergeRequestItem>> GetOpenRequestsAsync(SourceConnection c,string repo,CancellationToken ct)=>throw new NotSupportedException();
+        public Task<IReadOnlyList<RepositoryItem>> GetRepositoriesAsync(SourceConnection c,CancellationToken ct)=>throw new NotSupportedException();
+        public Task<IReadOnlyList<ChangedFile>> GetChangesAsync(SourceConnection c,string repo,int number,CancellationToken ct)=>throw new NotSupportedException();
+        public Task<string> TestAsync(SourceConnection c,CancellationToken ct)=>throw new NotSupportedException();
+    }
+    [SqlServerFact]
+    public async Task CurrentHeadRetriesOneTransientFailureAndRemainsBoundedAndCancellable()
+    {
+        using var sql=new AgenticSqlDatabase();var db=sql.CreateStore();var catalog=new ConnectionCatalogStore(sql.Protection,sql.Configuration,db);
+        var connection=Connection();connection.Name="fixture";catalog.Upsert(connection);
+        var user=new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([
+            new(System.Security.Claims.ClaimTypes.NameIdentifier,"fixture"),new(System.Security.Claims.ClaimTypes.Role,"Admin")],"fixture"));
+        var access=new RepositoryAccessStore(sql.Configuration);access.SetGrant(user,connection.Id,"repo",RepositoryAccessStore.Actor(user),true);
+        var resolver=new RepositoryPolicyResolver(access,catalog);
+        var policy=resolver.Resolve(user,new(connection.Id,"repo",Sha),new(true,new HashSet<EvidenceSourceKind>{EvidenceSourceKind.HeadCode},[],20,12000));
+        var provider=new HeadProvider();var reader=new RepositorySourceReader(resolver,catalog,[provider]);
+        Assert.Equal(Sha,await reader.ObserveRequestHeadAsync(user,policy,6,default));Assert.Equal(2,provider.Calls);
+        provider.Unavailable=true;Assert.Null(await reader.ObserveRequestHeadAsync(user,policy,6,default));Assert.Equal(4,provider.Calls);
+        using var cancelled=new CancellationTokenSource();cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>reader.ObserveRequestHeadAsync(user,policy,6,cancelled.Token));Assert.Equal(4,provider.Calls);
+    }
     private const string Sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Tree="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     private static SourceConnection Connection()=>new(){BaseUrl="https://example.invalid",Token="secret-canary"};

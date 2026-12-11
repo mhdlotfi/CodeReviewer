@@ -24,9 +24,12 @@ public sealed class ReviewProfile
     public int ModelTimeoutSeconds { get; set; } = 120;
     public int ModelRetryCount { get; set; } = 3;
     public int MaxOutputTokens { get; set; } = 4096;
+    public List<string> AdaptiveManualOverrides {get;set;}=[];
     public void Validate()
     {
         if(!Enum.IsDefined(EngineMode)) throw new ArgumentException("موتور بازبینی معتبر نیست.");
+        if(AdaptiveManualOverrides is null || AdaptiveManualOverrides.Count>12 || AdaptiveManualOverrides.Any(k=>k is not ("InputPacking" or "TopK" or "ChunkSize" or "TimeoutSeconds" or "Concurrency" or "RetryPolicy" or "ResearchDepth" or "PromptVersion" or "SchemaVersion" or "RoleModelAssignment")))
+            throw new ArgumentException("قفل تنظیمات دستی معتبر نیست.");
         ModelRequest.ValidateRetryCount(ModelRetryCount);
         if(SeverityRank(BlockingSeverity)<0) throw new ArgumentException("حداقل شدت نیازمند اصلاح معتبر نیست.");
         if(ConcurrentFiles is < 1 or > 4) throw new ArgumentException("تعداد فایل هم‌زمان باید ۱ تا ۴ باشد.");

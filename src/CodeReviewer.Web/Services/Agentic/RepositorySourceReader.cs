@@ -4,6 +4,19 @@ namespace CodeReviewer.Web.Services.Agentic;
 
 public sealed class RepositorySourceReader(RepositoryPolicyResolver policies,ConnectionCatalogStore catalog,IEnumerable<ISourceControlProvider> providers)
 {
+    public async Task<string?> ObserveRequestHeadAsync(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,int number,CancellationToken ct)
+    {
+        var (connection,provider)=Resolve(user,policy,policy.Scope.HeadSha);
+        for(var attempt=0;attempt<2;attempt++)try
+        {
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(15));
+            var request=await provider.GetOpenRequestAsync(connection,policy.Scope.RepositoryId,number,deadline.Token).WaitAsync(deadline.Token);
+            ct.ThrowIfCancellationRequested();policies.Revalidate(user,policy);return request?.Sha;
+        }
+        catch(Exception ex) when(!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException){ }
+        catch(Exception ex) when(!ct.IsCancellationRequested && ex is InvalidOperationException or NotSupportedException){return null;}
+        return null;
+    }
     private (SourceConnection Connection,ISourceControlProvider Provider) Resolve(ClaimsPrincipal user,AuthorizedRetrievalPolicy policy,string sha)
     {
         policies.Revalidate(user,policy);

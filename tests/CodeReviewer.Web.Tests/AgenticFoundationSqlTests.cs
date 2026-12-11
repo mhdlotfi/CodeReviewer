@@ -33,11 +33,15 @@ public class AgenticFoundationSqlTests
         catalog.Upsert(sourceConnection); catalog.Upsert(model);
         var profile = new ReviewProfile { EngineMode = ReviewEngineMode.Agentic }; store.SaveProfile(profile);
         var request = new MergeRequestItem(sourceConnection.Id, "fixture", 1, "fixture", "head", "https://example.invalid/mr/1", "fixture");
-        var queue = new ReviewJobQueue(config, store, catalog); queue.Initialize();
-        var run = queue.Enqueue(request, model.Id, profile.Id);
+        var queue = new ReviewJobQueue(config, store, catalog,new ReviewActor(fixture.Protection)); queue.Initialize();
+        var user=new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier,"fixture")],"fixture"));
+        var run = queue.Enqueue(request, model.Id, profile.Id,user:user);
+        Assert.Equal(1,queue.WaitingPosition(run));
+        Assert.Null(queue.WaitingPosition(Guid.NewGuid()));
         config["ReviewEngine:Agentic:Enabled"] = "false";
         profile.EngineMode = ReviewEngineMode.Legacy; store.SaveProfile(profile);
         var job = queue.Claim()!;
+        Assert.Null(queue.WaitingPosition(run));
         Assert.Equal(run, job.RunId); Assert.True(job.EngineFeatures!.Enabled); Assert.True(job.EngineFeatures.Memory);
         Assert.Equal(ReviewEngineMode.Agentic, job.Profile.EngineMode);
         var source = new SourceControlService(catalog, [new EmptySource()], store);
@@ -65,13 +69,14 @@ public class AgenticFoundationSqlTests
         var graph = fixture.AddGraph(store);
         // شبیه‌سازی schema پیش از این migration؛ فقط دیتابیس یک‌بارمصرف آزمون تغییر می‌کند.
         fixture.Execute("""
+            DROP TABLE dbo.OrchestratorSessions;
             DROP TABLE dbo.ModelReservations; DROP TABLE dbo.ModelTaskBudgets; DROP TABLE dbo.ModelBudgetAccounts;
             DROP TABLE dbo.ModelCapabilitySnapshots;
             DROP TABLE dbo.EvidenceLinks; DROP TABLE dbo.ReviewEvidence;
             DROP TABLE dbo.ContextChunks; DROP TABLE dbo.RepositorySnapshotFiles; DROP TABLE dbo.RepositorySnapshots;
             DROP TABLE dbo.ModelAttempts; DROP TABLE dbo.AgentSteps; DROP TABLE dbo.AgentTasks; DROP TABLE dbo.AgentRuns;
             DROP TABLE dbo.ReviewJobs;
-            DELETE dbo.AppMigrations WHERE Id IN ('agentic-foundation-v1','agentic-durability-v1','agentic-calibration-v1','agentic-repository-evidence-v1');
+            DELETE dbo.AppMigrations WHERE Id IN ('agentic-foundation-v1','agentic-durability-v1','agentic-calibration-v1','agentic-repository-evidence-v1','agentic-orchestration-v1','agentic-model-protocol-v1','agentic-investigation-limits-v1');
             """);
         store.Initialize(); store.Initialize();
         Assert.Equal(4, fixture.Scalar("SELECT COUNT(*) FROM sys.tables WHERE name IN ('AgentRuns','AgentTasks','AgentSteps','ModelAttempts')"));

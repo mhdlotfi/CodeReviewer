@@ -9,12 +9,14 @@
 @inject AuthenticationStateProvider Authentication
 @inject AiReviewService Reviewer
 @inject ReviewJobQueue Queue
+@inject ReviewStartService StartService
 @inject NavigationManager Navigation
+@inject IConfiguration Configuration
 
 <NavigationLock ConfirmExternalNavigation="@HasDraft" OnBeforeInternalNavigation="GuardNavigation" />
 <PageTitle>@PageName | بازبین کد</PageTitle>
 <div class="page-heading"><div><div class="eyebrow">@(View is null ? "فضای کار / درخواست‌ها" : "فضای کار / درخواست انتخاب‌شده")</div><h1>@PageName</h1><p>@PageHint</p></div>@if(View is not null) { <a class="button button-secondary" href="/requests">بازگشت به درخواست‌ها</a> }</div>@if (message is not null) { <div class="notice success" role="status">@message</div> }
-@if (error is not null) { <div class="notice error" role="alert">@error</div> }
+@if (error is not null) { <div class="notice error" role="alert">@error @if(showWindowsSignIn){<a href="@SignInPath" data-enhance-nav="false">@SignInLabel</a>}</div> }
 @if (busy) { <div class="notice" role="status">@progress</div> }
 @if(View is null) {
 <fieldset class="connection-fieldset" disabled="@busy">
@@ -170,6 +172,10 @@
     private void SelectProfile() { var p=profiles.FirstOrDefault(x=>x.Id==profileId); modelRetryCount=p?.ModelRetryCount ?? 3; if(p?.ModelId is Guid id) modelId=id; }
     private int listPage=1;
     private bool busy;
+    private bool showWindowsSignIn;
+    private bool LocalSignIn=>LocalDevelopmentAuthentication.Enabled(Configuration);
+    private string SignInPath=>LocalSignIn?"/account/development-login":"/account/windows-login";
+    private string SignInLabel=>LocalSignIn?"ورود محلی محیط توسعه":"ورود با حساب Windows";
     private string? error, message, progress;
     private bool HasDraft => note.Length > 0 || summary.Length > 0 || question.Length > 0;
     private IEnumerable<MergeRequestItem> Filtered => requests.Where(x => $"{x.Title} {x.Author} {x.Number}".Contains(search,StringComparison.OrdinalIgnoreCase));
@@ -185,10 +191,17 @@
     private void ClearDraft() { note=""; summary=""; question=""; noteLine=null; }
     private async Task Run(string title, Func<Task> action)
     {
-        if(busy) return; busy=true; progress=title; error=null; message=null;
+        if(busy) return; busy=true; progress=title; error=null; message=null; showWindowsSignIn=false;
         await InvokeAsync(StateHasChanged);
         await Task.Yield();
         try { await action(); }
+        catch(UnauthorizedAccessException)
+        {
+            showWindowsSignIn=(await Authentication.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated!=true;
+            error=showWindowsSignIn
+                ? $"برای اجرای بازبینی Agentic ابتدا وارد شوید. از گزینهٔ «{SignInLabel}» استفاده کنید و سپس درخواست را دوباره انتخاب کنید."
+                : "حساب واردشده مجوز لازم برای این مخزن یا بازبینی را ندارد؛ مدیر باید دسترسی همین حساب را بررسی کند.";
+        }
         catch(TimeoutException ex) { error=ex.Message; }
         catch(OperationCanceledException) { error="اجرا لغو شد. می‌توانید مدل و پروفایل را تغییر دهید و دوباره بررسی کنید."; }
         catch(ArgumentException ex) { error=ex.Message; }
@@ -205,10 +218,10 @@
         Workspace.SaveNote(selected!,currentFile?.Path ?? "",noteLine,note,author); note=""; noteLine=null; entries=Database.ReviewEntries(selected!); message="یادداشت ذخیره شد."; Navigation.NavigateTo(TaskUrl("notes")); return Task.CompletedTask;
     });
     private Task SaveDecision() => Run("در حال ذخیرهٔ جمع‌بندی…", () => { Workspace.SaveDecision(selected!,decision,summary,author); summary=""; entries=Database.ReviewEntries(selected!); message="جمع‌بندی این نسخه ذخیره شد."; Navigation.NavigateTo(TaskUrl("notes")); return Task.CompletedTask; });
-    private Task FullReview() => Run("ثبت در صف پردازش…", () => {
-        liveRunId=Queue.Enqueue(selected!,modelId,profileId,publishToMergeRequest,modelRetryCount);
+    private Task FullReview() => Run("در حال کنترل دسترسی و نسخه، سپس ثبت در صف پردازش…", async () => {
+        liveRunId=await StartService.StartAsync((await Authentication.GetAuthenticationStateAsync()).User,
+            new(selected!.ConnectionId,selected.RepositoryId,selected.Number,modelId,profileId,publishToMergeRequest,modelRetryCount,selected.Sha),CancellationToken.None);
         Navigation.NavigateTo($"/reviews/{liveRunId}/log");
-        return Task.CompletedTask;
     });
     private Task Ask() => Run("مدل در حال بررسی پرسش شماست…", async () => { await Workspace.AskAsync(selected!,currentFile!,modelId,question,author); question=""; entries=Database.ReviewEntries(selected!); message="پاسخ AI در گفتگو ذخیره شد."; });
     private static string EntryTitle(ReviewEntry e) => e.Kind == "AiHelp" ? "کمک AI" : e.Kind == "Note" ? "یادداشت من" : e.Decision switch { "ChangesRequested" => "نیازمند اصلاح", "NeedsDiscussion" => "نیازمند گفتگو", _ => "بررسی شد" };

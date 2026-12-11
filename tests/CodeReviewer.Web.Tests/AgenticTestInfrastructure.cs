@@ -108,6 +108,7 @@ internal sealed class ScriptedModelExecutor : IModelRequestExecutor
 
 internal sealed class ScriptedProviderFactory : IHttpClientFactory
 {
+    public Action? BeforeResponse {get;set;}
     private readonly Queue<(System.Net.HttpStatusCode Status, string Body,IReadOnlyDictionary<string,string>? Headers)> replies = new();
     public List<string> RequestBodies { get; } = [];
     public void Add(System.Net.HttpStatusCode status, string body,IReadOnlyDictionary<string,string>? headers=null) => replies.Enqueue((status, body,headers));
@@ -119,6 +120,7 @@ internal sealed class ScriptedProviderFactory : IHttpClientFactory
             ct.ThrowIfCancellationRequested();
             owner.RequestBodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
             if (!owner.replies.TryDequeue(out var reply)) throw new InvalidOperationException("پاسخ provider fixture تعریف نشده است.");
+            owner.BeforeResponse?.Invoke();
             var response=new HttpResponseMessage(reply.Status) { Content = new StringContent(reply.Body, System.Text.Encoding.UTF8, "application/json") };
             foreach(var header in reply.Headers ?? new Dictionary<string,string>()) response.Headers.TryAddWithoutValidation(header.Key,header.Value);
             return response;

@@ -1,0 +1,11 @@
+@using CodeReviewer.Web.Services.Agentic
+
+<span class="anchor-status" data-status="@Resolution.Status">@Text(Resolution.Status)</span>
+
+@code {
+    [Parameter, EditorRequired] public FindingAnchorResolutionContract Resolution { get; set; } = default!;
+    private static string Text(FindingAnchorStatus status) => status switch
+    { FindingAnchorStatus.ExactHunk => "مکان دقیق در تغییر", FindingAnchorStatus.ExactHead => "مکان دقیق در نسخهٔ جاری",
+      FindingAnchorStatus.UniqueCrossFile => "انتقال یکتای مکان", FindingAnchorStatus.Ambiguous => "مکان مبهم",
+      FindingAnchorStatus.Missing => "مکان پیدا نشد", _ => "نسخهٔ مکان قدیمی است" };
+}

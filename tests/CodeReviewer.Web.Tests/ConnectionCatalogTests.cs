@@ -9,14 +9,14 @@ namespace CodeReviewer.Web.Tests;
 public sealed class ConnectionCatalogTests : IDisposable
 {
     private readonly string dbName = "CodeReviewerTest_" + Guid.NewGuid().ToString("N");
-    private string testConnection => $"Server=localhost;Database={dbName};Integrated Security=True;Encrypt=True;TrustServerCertificate=True";
+    private string testConnection => SqlTestServer.WithDatabase(dbName);
     private bool created;
     private readonly string dataDirectory = Path.Combine(Path.GetTempPath(), "CodeReviewerTests", Guid.NewGuid().ToString("N"));
     private ConnectionCatalogStore CreateStore(IDataProtectionProvider provider, IConfiguration original)
     {
         if (!created)
         {
-            using var connection = new Microsoft.Data.SqlClient.SqlConnection("Server=localhost;Database=master;Integrated Security=True;Encrypt=True;TrustServerCertificate=True"); connection.Open();
+            using var connection = new Microsoft.Data.SqlClient.SqlConnection(SqlTestServer.WithDatabase("master")); connection.Open();
             using var command=connection.CreateCommand(); command.CommandText=$"CREATE DATABASE [{dbName}]"; command.ExecuteNonQuery(); created=true;
         }
         var config = new ConfigurationBuilder().AddConfiguration(original).AddInMemoryCollection(new Dictionary<string,string?> { ["ConnectionStrings:CodeReviewer"] = testConnection, ["Storage:DataDirectory"] = original["Storage:DataDirectory"] ?? dataDirectory }).Build();
@@ -28,7 +28,7 @@ public sealed class ConnectionCatalogTests : IDisposable
         if (Directory.Exists(dataDirectory)) Directory.Delete(dataDirectory, true);
         if (!created || !System.Text.RegularExpressions.Regex.IsMatch(dbName,@"^CodeReviewerTest_[0-9a-f]{32}$")) return;
         Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
-        using var connection=new Microsoft.Data.SqlClient.SqlConnection("Server=localhost;Database=master;Integrated Security=True;Encrypt=True;TrustServerCertificate=True"); connection.Open();
+        using var connection=new Microsoft.Data.SqlClient.SqlConnection(SqlTestServer.WithDatabase("master")); connection.Open();
         using var command=connection.CreateCommand(); command.CommandText=$"ALTER DATABASE [{dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{dbName}]"; command.ExecuteNonQuery();
     }
 

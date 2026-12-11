@@ -59,9 +59,43 @@ public static class ModelFailureClassifier
     }
 }
 
+public enum ReviewRecoveryAction { Retry, RepairSchema, Repack, UseFallback, Stop }
+public sealed record ReviewRecoveryDecision(ReviewPipelineFailureClass FailureClass,ReviewRecoveryAction Action);
+public static class ModelReviewRecoveryPolicy
+{
+    public static ReviewRecoveryDecision Decide(ModelErrorKind kind,int retriesUsed,int maxRetries,bool schemaRepairUsed,
+        bool fallbackAvailable,bool fallbackUsed)
+    {
+        if(retriesUsed<0 || maxRetries<0)throw new ArgumentOutOfRangeException();
+        return kind switch
+        {
+            ModelErrorKind.RateLimited or ModelErrorKind.ProviderTransient or ModelErrorKind.AttemptTimeout
+                =>new(ReviewPipelineFailureClass.Transient,retriesUsed<maxRetries?ReviewRecoveryAction.Retry:ReviewRecoveryAction.Stop),
+            ModelErrorKind.InputTooLarge=>new(ReviewPipelineFailureClass.Input,ReviewRecoveryAction.Repack),
+            ModelErrorKind.TruncatedOutput=>new(ReviewPipelineFailureClass.Truncation,ReviewRecoveryAction.Repack),
+            ModelErrorKind.InvalidSchema when !schemaRepairUsed=>new(ReviewPipelineFailureClass.Schema,ReviewRecoveryAction.RepairSchema),
+            ModelErrorKind.InvalidSchema or ModelErrorKind.UnsupportedCapability when fallbackAvailable && !fallbackUsed
+                =>new(kind==ModelErrorKind.InvalidSchema?ReviewPipelineFailureClass.Schema:ReviewPipelineFailureClass.Permanent,ReviewRecoveryAction.UseFallback),
+            ModelErrorKind.InvalidSchema=>new(ReviewPipelineFailureClass.Schema,ReviewRecoveryAction.Stop),
+            ModelErrorKind.Authentication or ModelErrorKind.Authorization or ModelErrorKind.InvalidEndpoint
+                =>new(ReviewPipelineFailureClass.Authorization,ReviewRecoveryAction.Stop),
+            ModelErrorKind.BudgetExceeded=>new(ReviewPipelineFailureClass.Budget,ReviewRecoveryAction.Stop),
+            ModelErrorKind.ToolUnavailable=>new(ReviewPipelineFailureClass.Tool,ReviewRecoveryAction.Stop),
+            _=>new(ReviewPipelineFailureClass.Permanent,ReviewRecoveryAction.Stop)
+        };
+    }
+}
+
+public interface IReviewModelExecutor
+{
+    Task<ReviewStepOutput> ExecuteAsync(Guid run,string head,string key,string instructions,string prompt,
+        AiConnection model,ReviewProfile profile,Action<string> log,CancellationToken ct,AiConnection? verifiedFallback=null,
+        Guid? parentTaskId=null,bool disableCalibration=false);
+}
+
 public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory clients,
     TimeProvider? timeProvider=null,Func<TimeSpan,CancellationToken,Task>? delay=null,Func<double>? jitter=null,
-    CalibratedModelRuntime? calibratedRuntime=null)
+    CalibratedModelRuntime? calibratedRuntime=null) : IReviewModelExecutor
 {
     private readonly TimeProvider clock=timeProvider ?? TimeProvider.System;
     private readonly Func<TimeSpan,CancellationToken,Task> wait=delay ?? Task.Delay;
@@ -116,6 +150,7 @@ public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory
                     : ModelDialectClient.Options(calibrated.Capability,calibrated.Budget.OutputTokens,
                         calibrated.Capability.Schema==CapabilityStatus.Supported ? format : null);
                 using var attemptCancellation=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var started=System.Diagnostics.Stopwatch.StartNew();
                 var pending=ModelDeadline.RunAsync(token=>chat.GetResponseAsync([new ChatMessage(ChatRole.System,system),new ChatMessage(ChatRole.User,prompt)],
                     options,token),TimeSpan.FromSeconds(calibrated?.Budget.TimeoutSeconds ?? profile.ModelTimeoutSeconds),attemptCancellation.Token);
                 ChatResponse response;
@@ -128,6 +163,7 @@ public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory
                         steps.Heartbeat(lease);
                     }
                     response=await pending;
+                    calibratedRuntime?.ObserveLatency(current,started.ElapsedMilliseconds,calibrated?.Budget.TimeoutSeconds ?? profile.ModelTimeoutSeconds);
                 }
                 catch
                 {
@@ -150,14 +186,15 @@ public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory
             catch(Exception ex)
             {
                 var failure=ModelFailureClassifier.From(ex,clock.GetUtcNow());
+                calibratedRuntime?.ObserveFailure(current,failure.Kind);
                 if(failure.Kind is ModelErrorKind.UnsupportedCapability or ModelErrorKind.InputTooLarge && !disableCalibration && calibratedRuntime is not null && profile.EngineMode==ReviewEngineMode.Agentic)
                     calibratedRuntime.Invalidate(current);
                 log($"خطای درخواست مدل؛ تلاش {request+1}/{profile.ModelRetryCount+1}؛ مدل {current.Model}: {failure.Kind}؛ {ModelRequest.Describe(ex)}");
-                var transient=IsTransient(failure.Kind) && transientErrors++<profile.ModelRetryCount;
-                var repair=failure.Kind==ModelErrorKind.InvalidSchema && !repairUsed;
-                var fallback=!transient && !repair && verifiedFallback is not null && !fallbackUsed
-                    && failure.Kind is ModelErrorKind.UnsupportedCapability or ModelErrorKind.InvalidSchema;
-                var repack=failure.Kind is ModelErrorKind.InputTooLarge or ModelErrorKind.TruncatedOutput;
+                var recovery=ModelReviewRecoveryPolicy.Decide(failure.Kind,transientErrors,profile.ModelRetryCount,repairUsed,verifiedFallback is not null,fallbackUsed);
+                var transient=recovery.Action==ReviewRecoveryAction.Retry;if(transient)transientErrors++;
+                var repair=recovery.Action==ReviewRecoveryAction.RepairSchema;
+                var fallback=recovery.Action==ReviewRecoveryAction.UseFallback;
+                var repack=recovery.Action==ReviewRecoveryAction.Repack;
                 steps.Failed(lease,attempt,failure.Kind,!transient && !repair && !fallback);
                 if(repack) throw new ModelRepackRequiredException(failure.Kind,lease.TaskId);
                 if(repair) { repairUsed=true; prompt+="\nReturn a complete JSON object only. Correct schema syntax; no markdown or prose."; log("اصلاح محدود ساختار پاسخ؛ متن پاسخ نامعتبر دوباره ارسال نمی‌شود."); continue; }

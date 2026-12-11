@@ -2,6 +2,20 @@ namespace CodeReviewer.Web.Services.Agentic;
 
 public static class AgenticSchema
 {
+    public static SqlSchemaMigration ModelProtocol {get;}=new("agentic-model-protocol-v1","""
+        ALTER TABLE dbo.ModelAttempts ADD Protocol varchar(20) NULL
+            CONSTRAINT CK_ModelAttempts_Protocol CHECK(Protocol IN ('NativeTools','ValidatedPlan'));
+        """);
+    public static SqlSchemaMigration Orchestration { get; } = new("agentic-orchestration-v1", """
+        ALTER TABLE dbo.AgentTasks DROP CONSTRAINT CK_AgentTasks_Role;
+        ALTER TABLE dbo.AgentTasks ADD CONSTRAINT CK_AgentTasks_Role
+            CHECK(Role IN ('ContextScout','DomainReviewer','FindingVerifier','RepairAgent','Orchestrator'));
+        CREATE TABLE dbo.OrchestratorSessions(
+            RunId uniqueidentifier NOT NULL PRIMARY KEY REFERENCES dbo.AgentRuns(Id),
+            Revision bigint NOT NULL DEFAULT 0 CHECK(Revision>=0),
+            StateHash char(64) NOT NULL, ProtectedState nvarchar(max) NOT NULL,
+            UpdatedUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());
+        """);
     public static SqlSchemaMigration BusinessKnowledge {get;}=new("agentic-business-rules-v1","""
         CREATE TABLE dbo.BusinessRuleVersions(
             ConnectionId uniqueidentifier NOT NULL,RepositoryId nvarchar(200) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -144,6 +158,7 @@ public static class AgenticSchema
 
     // همهٔ وابستگی‌ها در transaction حذف Review پاک می‌شوند؛ snapshotها و تنظیمات مشترک باقی می‌مانند.
     public const string DeleteRunDependencies = """
+        DELETE dbo.OrchestratorSessions WHERE RunId=@id;
         DELETE dbo.EvidenceLinks WHERE RunId=@id;
         DELETE dbo.ReviewEvidence WHERE RunId=@id;
         DELETE r FROM dbo.ModelReservations r JOIN dbo.ModelTaskBudgets t ON t.TaskId=r.TaskId WHERE t.RunId=@id;

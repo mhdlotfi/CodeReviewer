@@ -12,7 +12,8 @@ public sealed record ReviewFinding(string Category, string Severity, double Conf
     [System.Text.Json.Serialization.JsonIgnore] public Guid? FindingUid {get;init;}
 }
 public sealed record ReviewOutput(List<ReviewFinding> Findings, string ChangeSummary = "", string Assessment = "", string HumanCheck = "");
-public sealed record ReviewResult(MergeRequestItem MergeRequest, IReadOnlyList<ReviewFinding> Findings, int FilesReviewed);
+public sealed record ReviewResult(MergeRequestItem MergeRequest, IReadOnlyList<ReviewFinding> Findings, int FilesReviewed)
+{public string? FallbackReason {get;init;}}
 public sealed record FocusedReviewOutput(List<ReviewFinding> Findings, List<RegressionScenario>? ManualTests=null);
 public sealed record ProbeAnswer(bool Ok, string Message);
 
@@ -235,6 +236,7 @@ public sealed class AiReviewService(ConnectionCatalogStore store, SourceControlS
 
     internal static IChatClient CreateClient(AiConnection connection, IHttpClientFactory clients)
     {
+        if (connection.Provider == "AgentClientProtocol") return new AcpAgentChatClient(connection);
         var endpoint = new Uri(connection.Endpoint);
         if (endpoint.Scheme != Uri.UriSchemeHttps) throw new InvalidOperationException("اتصال مدل باید HTTPS باشد.");
         var transport = new HttpClientPipelineTransport(clients.CreateClient(ServiceHttp.ClientName));

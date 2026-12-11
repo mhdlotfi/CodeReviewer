@@ -1,0 +1,16 @@
+@using CodeReviewer.Web.Services.Agentic
+<section class="panel"><h3>پیشنهاد اصلاح · نسخهٔ @Artifact.Version</h3><p>@Artifact.Explanation</p>
+<p>مرحله: @(Validations.LastOrDefault()?.Stage ?? Artifact.Proposal.Stage) · SHA: <code>@Artifact.Proposal.Scope.HeadSha</code></p>
+@foreach(var stage in Validations){<p>@stage.Stage · @stage.Reason</p>}
+@foreach(var assumption in Artifact.Proposal.Assumptions){<p>فرض: @assumption</p>}
+<pre dir="ltr" style="text-align:left;white-space:pre-wrap"><code>@Artifact.UnifiedDiff</code></pre>
+@foreach(var file in Artifact.ReplacementFiles ?? new Dictionary<string,string?>()){
+<details><summary>کد جایگزین · @file.Key</summary><pre dir="ltr" style="text-align:left;white-space:pre-wrap"><code>@file.Value</code></pre></details>}
+@foreach(var test in Artifact.Tests){<p>تست پیشنهادی: @test.Description · <code>@test.Path</code></p><pre dir="ltr" style="text-align:left;white-space:pre-wrap"><code>@test.Code</code></pre>}
+<p>تست پیشنهادی مدل به‌تنهایی اثبات درستی اصلاح نیست. وضعیت بالا فقط نتیجهٔ اعتبارسنجی ثبت‌شده را نشان می‌دهد.</p>
+<a class="button button-secondary" href="@($"/reviews/{Artifact.RunId}/repairs/{Artifact.Proposal.Id}/download")">دریافت patch با کنترل نسخهٔ جاری</a>
+</section>
+@code{
+    [Parameter,EditorRequired] public RepairArtifact Artifact{get;set;}=null!;
+    [Parameter] public IReadOnlyList<RepairValidationRecord> Validations{get;set;}=[];
+}
