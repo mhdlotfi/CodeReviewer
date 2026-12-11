@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/CodeReviewer.Runner.Contracts/CodeReviewer.Runner.Contracts.csproj" />
+    <Project Path="src/CodeReviewer.SandboxRunner/CodeReviewer.SandboxRunner.csproj" />
     <Project Path="src/CodeReviewer.Web/CodeReviewer.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">

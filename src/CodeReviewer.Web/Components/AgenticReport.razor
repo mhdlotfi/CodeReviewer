@@ -1,0 +1,59 @@
+@using CodeReviewer.Web.Services.Agentic
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider Authentication
+@inject AgenticRunContextStore Contexts
+@inject OrchestratorSchedulerStore Scheduler
+@inject RepositoryEvidenceStore Evidence
+@inject RepairArtifactStore Repairs
+@inject CodeReviewer.Web.Services.SqlDataStore Database
+
+@if(error is not null){<div class="notice">@error</div>}
+@if(state is not null){
+<section class="panel"><h2>بررسی Agentic</h2>
+<p>وضعیت: @(state.Report?.Status ?? "در حال بررسی") · تأیید انتشار و تأیید انتشار نسخه، تصمیم جداگانهٔ کاربر است.</p>
+@if(diagnostic is not null){<p>نسخهٔ تنظیمات: <code>@diagnostic.ActiveVersion</code> · @diagnostic.Reason</p><p>محدودیت مدل فقط مشاهده شده است؛ بدون ارزیابی مستقل و بازخورد کافی، ارتقای تنظیمات متوقف می‌ماند و بازبینی با نسخهٔ مبنا ادامه دارد.</p>}
+<table><thead><tr><th>نقش / حوزه</th><th>مدل</th><th>وضعیت</th><th>پوشش</th><th>مصرف توکن</th><th>محدودیت و علت توقف</th></tr></thead><tbody>
+@foreach(var task in state.Tasks){<tr><td>@task.Action.Role / @task.Action.Domain</td><td>@task.Binding?.Capability.Identity.Model</td><td>@task.State</td><td>@task.Result?.Coverage</td><td>@(task.Result?.Usage.UsedTokens?.ToString() ?? "نامشخص")</td><td>@foreach(var limitation in task.Result?.Unknowns ?? []){<div>@limitation</div>}</td></tr>}
+</tbody></table>
+@foreach(var item in state.Report?.Coverage ?? []){<p><code>@item.Path</code> · @item.Domain · @item.Coverage · @string.Join("، ",item.Limitations)</p>}
+@foreach(var item in state.Report?.Findings ?? []){
+<article class="report-note"><strong>@Decision(item.Decision)</strong>
+@foreach(var claim in state.Tasks.SelectMany(t=>t.Result?.Claims ?? []).Where(c=>item.ClaimIds.Contains(c.Id))){<p>@claim.Summary</p>}
+@if(item.Disagreement){<p>بررسی‌های مستقل با هم اختلاف دارند؛ نیازمند بررسی انسانی است.</p>}
+@foreach(var assessment in item.Assessments){<p>@assessment.Reason</p>}
+</article>}
+@foreach(var limitation in state.Report?.Limitations ?? []){<p class="report-note">@limitation</p>}
+<details><summary>منشأ شواهد و نسخه‌ها</summary>
+@foreach(var item in witnesses){<p>@item.Kind · <code>@item.Path:@item.StartLine–@item.EndLine</code> · نسخه: <code>@item.SourceVersion</code> · اثر انگشت: <code>@item.Content.ContentHash</code></p>}
+</details>
+<details><summary>قواعد و حافظهٔ استفاده‌شده</summary>
+@foreach(var rule in state.Tasks.SelectMany(t=>t.Result?.Rules ?? []).Distinct()){
+<p>قاعده: <code>@rule.RuleId</code> · نسخهٔ @rule.Version · @rule.Authority · <code>@rule.ContentHash</code></p>}
+@foreach(var memory in state.Tasks.SelectMany(t=>t.Result?.Memories ?? []).Distinct()){
+<p>حافظه: <code>@memory.MemoryId</code> · سابقهٔ <code>@memory.SourceRunId</code> · @memory.Trust · @(memory.Disagreement?"دارای اختلاف نظر":"") · نیازمند بررسی در نسخهٔ جاری</p>}
+</details>
+</section>
+@foreach(var artifact in artifacts){
+<RepairArtifactView Artifact="artifact" Validations="validations[artifact.Proposal.Id]" />}
+}
+@code{
+    [Parameter] public Guid RunId{get;set;}
+    private OrchestratorState? state;private string? error;private AdaptiveTuningDiagnostic? diagnostic;
+    private readonly List<EvidenceChunk> witnesses=[];
+    private IReadOnlyList<RepairArtifact> artifacts=[];
+    private readonly Dictionary<Guid,IReadOnlyList<RepairValidationRecord>> validations=[];
+    protected override async Task OnParametersSetAsync()
+    {
+        state=null;error=null;witnesses.Clear();validations.Clear();artifacts=[];
+        try{
+            var user=(await Authentication.GetAuthenticationStateAsync()).User;var context=Contexts.Read(user,RunId);if(context is null)return;
+            var policy=context.Policy();state=Scheduler.ReadReport(user,policy,RunId).State;
+            foreach(var id in state.Tasks.SelectMany(t=>t.Result?.EvidenceIds ?? []).Distinct())witnesses.Add(Evidence.ResolveEvidence(user,policy,RunId,id).Evidence);
+            artifacts=Repairs.List(user,policy,RunId);
+            foreach(var artifact in artifacts)validations[artifact.Proposal.Id]=Repairs.Validations(user,policy,RunId,artifact.Proposal.Id);
+            diagnostic=Database.ReadSnapshot<AdaptiveTuningDiagnostic>(policy.Scope.ConnectionId,$"adaptive-diagnostic:{RunId}");
+        }catch(UnauthorizedAccessException){state=null;artifacts=[];error="مجوز مشاهدهٔ شواهد این بازبینی در دسترس نیست یا تغییر کرده است.";}
+        catch(InvalidOperationException){state=null;artifacts=[];error="گزارش Agentic هنوز آماده نیست.";}
+    }
+    private static string Decision(FindingDecision decision)=>decision switch{FindingDecision.Verified=>"راستی‌آزمایی شده",FindingDecision.Rejected=>"رد شده",_=>"نیازمند بررسی انسانی"};
+}

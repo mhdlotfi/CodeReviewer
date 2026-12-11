@@ -8,12 +8,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../CodeReviewer.Runner.Contracts/CodeReviewer.Runner.Contracts.csproj" />
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
     <PackageReference Include="Azure.AI.OpenAI" Version="2.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.11" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.4" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.10.0" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.10.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodeReviewer.Web.Tests" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,8 @@
+@using CodeReviewer.Web.Services.Agentic
+
+<ul class="native-review-diagnostics">
+@foreach (var reason in ReasonCodes.Select(NativeReviewRedactor.SafeCode).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+{ <li><code>@reason</code></li> }
+</ul>
+
+@code { [Parameter] public IReadOnlyList<string> ReasonCodes { get; set; } = []; }

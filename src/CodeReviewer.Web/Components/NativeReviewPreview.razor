@@ -1,0 +1,46 @@
+@using CodeReviewer.Web.Services.Agentic
+
+<section class="native-review-preview" aria-labelledby="native-preview-title">
+    <h2 id="native-preview-title">پیش‌نمایش بازبینی</h2>
+    <p>این پیش‌نمایش از همان ورودی مهروموم‌شدهٔ اجرای اصلی ساخته شده و هیچ فراخوانی مدل انجام نمی‌دهد.</p>
+    <dl>
+        <dt>اثر انگشت انتخاب</dt><dd><code>@SelectionFingerprint</code></dd>
+        <dt>فایل انتخاب‌شده</dt><dd>@Items.Count(x => x.State == ReviewSelectionState.Selected)</dd>
+        <dt>گروه بازبینی</dt><dd>@Groups.Count</dd>
+    </dl>
+    <table>
+        <thead><tr><th>ردیف</th><th>مسیر</th><th>وضعیت</th><th>دلیل</th></tr></thead>
+        <tbody>
+        @foreach (var item in Items.OrderBy(x => x.Index))
+        {
+            <tr><td>@item.Index</td><td><code>@item.Path</code></td><td>@StateText(item.State)</td><td>@ReasonText(item.ReasonCode)</td></tr>
+        }
+        </tbody>
+    </table>
+    @if (Groups.Count > 0)
+    {
+        <h3>گروه‌های بازبینی</h3>
+        <table><thead><tr><th>ترتیب</th><th>راهبرد</th><th>تعداد فایل</th></tr></thead><tbody>
+        @foreach (var group in Groups.OrderBy(x => x.Sequence))
+        { <tr><td>@group.Sequence</td><td>@group.Strategy</td><td>@group.ItemIndexes.Count</td></tr> }
+        </tbody></table>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ReviewSelectionDecision> Items { get; set; } = [];
+    [Parameter] public IReadOnlyList<ReviewGroupContract> Groups { get; set; } = [];
+    [Parameter, EditorRequired] public string SelectionFingerprint { get; set; } = "";
+
+    private static string StateText(ReviewSelectionState state) => state switch
+    {
+        ReviewSelectionState.Selected => "انتخاب‌شده", ReviewSelectionState.Excluded => "کنارگذاشته‌شده",
+        ReviewSelectionState.Deleted => "حذف‌شده", ReviewSelectionState.TooLarge => "بیش‌ازحد بزرگ", _ => "غیرمجاز"
+    };
+    private static string ReasonText(string reason) => reason switch
+    {
+        "SecurityDenied" => "مسیر حساس یا غیرمجاز", "Binary" => "فایل دودویی", "ProviderTooLarge" => "بزرگ‌تر از سقف provider",
+        "TokenCeiling" => "بزرگ‌تر از بودجهٔ متن", "Deleted" => "فایل حذف شده", "ApprovedExclude" => "استثنای تأییدشده",
+        "Generated" => "فایل تولیدشده", "CapabilityUnsupported" => "قابلیت لازم در دسترس نیست", "ApprovedInclude" => "ورود صریح", _ => "در محدودهٔ بازبینی"
+    };
+}

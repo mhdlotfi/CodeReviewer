@@ -10,23 +10,32 @@ public sealed record ChangedFile(string Path, string Diff, bool Generated, bool 
 
 public interface ISourceControlProvider
 {
+    Task<Agentic.RepositoryFileResult> ReadFileAtShaAsync(SourceConnection connection,Agentic.RepositoryFileRequest request,CancellationToken ct)
+        =>Task.FromResult(new Agentic.RepositoryFileResult(request.Path,request.Sha,Agentic.RepositoryReadState.Unavailable));
+    Task<Agentic.RepositoryTreeResult> ReadTreeAtShaAsync(SourceConnection connection,Agentic.RepositoryTreeRequest request,CancellationToken ct)
+        =>Task.FromResult(new Agentic.RepositoryTreeResult(request.Sha,Agentic.CoverageState.Unavailable,[]));
     string Kind { get; }
     Task<string> PublishReviewAsync(SourceConnection connection, ReviewRun run, CancellationToken ct) => throw new NotSupportedException("انتشار برای این سورس کنترل هنوز پیاده‌سازی نشده است.");
     Task<IReadOnlyList<RepositoryItem>> GetRepositoriesAsync(SourceConnection connection, CancellationToken cancellationToken);
     Task<IReadOnlyList<MergeRequestItem>> GetOpenRequestsAsync(SourceConnection connection, string repositoryId, CancellationToken cancellationToken);
+    async Task<MergeRequestItem?> GetOpenRequestAsync(SourceConnection connection,string repositoryId,int number,CancellationToken cancellationToken)
+        =>(await GetOpenRequestsAsync(connection,repositoryId,cancellationToken)).SingleOrDefault(r=>r.Number==number);
     Task<IReadOnlyList<ChangedFile>> GetChangesAsync(SourceConnection connection, string repositoryId, int number, CancellationToken cancellationToken);
     Task<string> TestAsync(SourceConnection connection, CancellationToken cancellationToken);
 }
 
-public sealed class SourceControlService(ConnectionCatalogStore store, IEnumerable<ISourceControlProvider> providers, SqlDataStore database)
+public sealed partial class SourceControlService(ConnectionCatalogStore store, IEnumerable<ISourceControlProvider> providers, SqlDataStore database,Agentic.AgenticPublicationGuard? publicationGuard=null)
 {
     public bool IsConfigured => store.Snapshot().Sources.Any(x => x.Enabled);
     public IReadOnlyList<SourceConnection> Connections => store.Snapshot().Sources.Where(x => x.Enabled).ToArray();
     public Guid? DefaultConnectionId => store.Snapshot().DefaultSourceId;
-    public Task<string> PublishReviewAsync(ReviewRun run, CancellationToken ct = default)
+    public async Task<string> PublishReviewAsync(ReviewRun run, CancellationToken ct = default)
     {
+        Agentic.AgenticPublicationGuard.EnsureProductionOrigin(run.Origin);
+        if(publicationGuard is not null)run=await publicationGuard.ValidateAsync(run,ct);
+        else if(run.Profile?.EngineMode==Agentic.ReviewEngineMode.Agentic)throw new UnauthorizedAccessException("کنترل انتشار Agentic در دسترس نیست.");
         var (connection, provider) = Resolve(run.MergeRequest.ConnectionId);
-        return provider.PublishReviewAsync(connection, run, ct);
+        return await provider.PublishReviewAsync(connection, run, ct);
     }
 
     public async Task<IReadOnlyList<RepositoryItem>> GetRepositoriesAsync(Guid id, CancellationToken ct = default)
@@ -94,6 +103,18 @@ public sealed partial class GitLabProvider(IHttpClientFactory clients) : ISource
             m.GetProperty("target_branch").GetString() ?? "", m.GetProperty("state").GetString() ?? "")).ToArray();
     }
 
+    public async Task<MergeRequestItem?> GetOpenRequestAsync(SourceConnection connection,string repo,int number,CancellationToken ct)
+    {
+        using var client=Client(connection);
+        using var json=await Get(client,$"api/v4/projects/{Uri.EscapeDataString(repo)}/merge_requests/{number}",ct);
+        var m=json.RootElement;
+        if(m.GetProperty("state").GetString()!="opened")return null;
+        return new(connection.Id,repo,m.GetProperty("iid").GetInt32(),m.GetProperty("title").GetString() ?? "",
+            m.GetProperty("sha").GetString() ?? "",SourceControlUrls.GitLabWebUrl(connection,m.GetProperty("web_url").GetString() ?? ""),
+            m.GetProperty("author").GetProperty("name").GetString() ?? "",m.GetProperty("description").GetString() ?? "",
+            m.GetProperty("source_branch").GetString() ?? "",m.GetProperty("target_branch").GetString() ?? "","opened");
+    }
+
     public async Task<IReadOnlyList<ChangedFile>> GetChangesAsync(SourceConnection connection, string repo, int number, CancellationToken ct)
     {
         using var client = Client(connection);
@@ -130,12 +151,12 @@ public sealed partial class GitLabProvider(IHttpClientFactory clients) : ISource
     internal static async Task<JsonDocument> Get(HttpClient client, string path, CancellationToken ct)
     {
         using var response = await client.GetAsync(path, ct);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"سرویس پاسخ HTTP {(int)response.StatusCode} داد.");
+        if (!response.IsSuccessStatusCode) throw new SourceControlHttpException((int)response.StatusCode,SourceControlHttpException.ReadRequestId(response));
         return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
     }
 }
 
-public sealed class GitHubProvider(IHttpClientFactory clients) : ISourceControlProvider
+public sealed partial class GitHubProvider(IHttpClientFactory clients) : ISourceControlProvider
 {
     public string Kind => "GitHub";
 

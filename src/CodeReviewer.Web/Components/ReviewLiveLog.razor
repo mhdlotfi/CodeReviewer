@@ -1,13 +1,16 @@
 @using CodeReviewer.Web.Services
 @implements IDisposable
 @inject SqlDataStore Database
+@inject ReviewJobQueue Queue
 @if (log is not null)
 {
     var last=log.Events.LastOrDefault();
+    var coverage=log.Events.LastOrDefault(e=>e.TotalFiles>0);
     <section class="review-console" aria-label="کنسول زنده بازبینی">
-        <header class="console-header"><div class="console-title"><span class="console-light @(log.Status == "Running" ? "running" : log.Status == "Completed" ? "done" : "stopped")"></span><strong>@Status(log.Status)</strong></div><a href="@($"/reviews/{RunId}")" class="console-report">گزارش اجرا ↗</a></header>
-        <div class="console-metrics"><span><b>@(last?.CompletedFiles ?? 0)</b> / @(last?.TotalFiles ?? 0) فایل</span><span>@Elapsed</span><span class="console-run" title="@RunId">RUN <bdi>@RunId?.ToString()[..8]</bdi></span><span class="console-poll">@(log.Status == "Running" ? "● زنده · هر ۲ ثانیه" : "اجرای پایان‌یافته")</span></div>
-        @if(last?.TotalFiles > 0) { <progress class="console-progress" value="@last.CompletedFiles" max="@last.TotalFiles" aria-label="فایل‌های تکمیل‌شده"></progress> }
+        <header class="console-header"><div class="console-title"><span class="console-light @(log.Status == "Running" ? "running" : log.Status == "Completed" ? "done" : "stopped")"></span><strong>@(waitingPosition.HasValue ? "بازبینی ثبت شد؛ در صف پردازش" : Status(log.Status))</strong></div><a href="@($"/reviews/{RunId}")" class="console-report">گزارش اجرا ↗</a></header>
+        @if(waitingPosition is int position) { <div class="console-current" role="status">نوبت @position در صف؛ پس از پایان اجرای فعال پردازش می‌شود. نیازی به شروع دوباره نیست.</div> }
+        <div class="console-metrics"><span><b>@(coverage?.CompletedFiles ?? 0)</b> / @(coverage?.TotalFiles ?? 0) فایل</span><span>@Elapsed</span><span class="console-run" title="@RunId">RUN <bdi>@RunId?.ToString()[..8]</bdi></span><span class="console-poll">@(log.Status == "Running" ? "● زنده · هر ۲ ثانیه" : "اجرای پایان‌یافته")</span></div>
+        @if(coverage?.TotalFiles > 0) { <progress class="console-progress" value="@coverage.CompletedFiles" max="@coverage.TotalFiles" aria-label="فایل‌های تکمیل‌شده"></progress> }
         <div class="console-current" role="status"><span class="console-prompt">›</span><span>@last?.Message</span></div>
         @if(!string.IsNullOrEmpty(last?.File)) { <div class="console-file"><span>FILE</span><bdi title="@last.File">@last.File</bdi></div> }
         <div class="console-toolbar">
@@ -45,6 +48,7 @@
     }
     private void TogglePause() { if(!paused) frozen=log?.Events.ToArray() ?? []; paused=!paused; }
     private ReviewLog? log;
+    private int? waitingPosition;
     private string? error;
     private CancellationTokenSource? polling;
     private string Elapsed => log is null ? "" : $"زمان سپری‌شده: {Math.Max(0,((log.FinishedUtc ?? DateTime.UtcNow)-log.StartedUtc).TotalSeconds):F0} ثانیه";
@@ -56,7 +60,7 @@
         Refresh(id);
         if(ShouldPoll) { polling=new(); _=Poll(id,polling.Token); }
     }
-    private void Refresh(Guid id) { try { log=Database.ReadReviewLog(id); error=null; } catch { error="دریافت لاگ موقتاً ناموفق بود؛ اتصال SQL Server را بررسی کنید."; } }
+    private void Refresh(Guid id) { try { log=Database.ReadReviewLog(id); waitingPosition=log?.Status=="Running"?Queue.WaitingPosition(id):null; error=null; } catch { error="دریافت لاگ موقتاً ناموفق بود؛ اتصال SQL Server را بررسی کنید."; } }
     private async Task Poll(Guid id,CancellationToken token)
     {
         try {

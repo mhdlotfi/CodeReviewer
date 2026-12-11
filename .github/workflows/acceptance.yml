@@ -1,0 +1,41 @@
+name: SQL and sandbox acceptance
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          # Disposable CI fixture only; never a deployment credential.
+          MSSQL_SA_PASSWORD: CodeReviewer_CI_Only!42
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'CodeReviewer_CI_Only!42' -C -Q 'SELECT 1'"
+          --health-interval 10s --health-timeout 5s --health-retries 15
+    env:
+      CODEREVIEWER_TEST_SQL: Server=localhost,1433;User ID=sa;Password=CodeReviewer_CI_Only!42;Encrypt=True;TrustServerCertificate=True
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Provision isolated SDK image
+        run: docker pull mcr.microsoft.com/dotnet/sdk:8.0.425-bookworm-slim
+      - name: Build and run every required fixture
+        shell: pwsh
+        run: ./tools/Test-Acceptance.ps1 -ResultsDirectory '${{ runner.temp }}/code-reviewer-acceptance'
+      - name: Native pipeline SQL smoke
+        run: dotnet test tests/CodeReviewer.Web.Tests/CodeReviewer.Web.Tests.csproj --no-restore --filter FullyQualifiedName~NativeReviewPipelineSqlTests --logger "trx;LogFileName=native-pipeline-sql.trx" --results-directory '${{ runner.temp }}/code-reviewer-acceptance'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acceptance-trx
+          path: ${{ runner.temp }}/code-reviewer-acceptance

@@ -1,0 +1,18 @@
+@using CodeReviewer.Web.Services.Agentic
+
+<section aria-labelledby="effective-rules-title">
+    <h3 id="effective-rules-title">قواعد مؤثر بازبینی</h3>
+    <p>متن قواعد محرمانه در این نما نمایش داده نمی‌شود.</p>
+    <table><thead><tr><th>لایه</th><th>نسخه</th><th>مرجع</th><th>تعداد</th></tr></thead><tbody>
+    @foreach (var rule in Snapshots.OrderBy(x => x.Layer).ThenBy(x => x.Version))
+    {
+        <tr><td>@Layer(rule.Layer)</td><td>@rule.Version</td><td><code>@rule.SourceVersion</code></td><td>@rule.Rules.Count</td></tr>
+    }
+    </tbody></table>
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<ReviewRuleSnapshotContract> Snapshots { get; set; } = [];
+    private static string Layer(ReviewRuleLayer layer) => layer switch
+    { ReviewRuleLayer.Server => "سامانه", ReviewRuleLayer.Organization => "سازمان", ReviewRuleLayer.Repository => "مخزن", ReviewRuleLayer.Profile => "پروفایل", _ => "اجرای جاری" };
+}

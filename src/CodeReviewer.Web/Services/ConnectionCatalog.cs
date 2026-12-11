@@ -5,6 +5,7 @@ namespace CodeReviewer.Web.Services;
 
 public sealed class SourceConnection
 {
+    public string CredentialRevision { get; set; } = "legacy";
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Provider { get; set; } = "GitLab";
@@ -15,12 +16,15 @@ public sealed class SourceConnection
 
 public sealed class AiConnection
 {
+    public string CredentialRevision { get; set; } = "legacy";
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Provider { get; set; } = "OpenAICompatible";
     public string Endpoint { get; set; } = "";
     public string Model { get; set; } = "";
     public string ApiKey { get; set; } = "";
+    public string AgentCommand { get; set; } = "";
+    public string AgentArguments { get; set; } = "[]";
     public bool SupportsJsonSchema { get; set; } = true;
     public bool Enabled { get; set; } = true;
 }
@@ -71,6 +75,8 @@ public sealed class ConnectionCatalogStore
             var old = next.Sources.FindIndex(x => x.Id == input.Id);
             var value = Clone(input);
             if (old >= 0 && string.IsNullOrWhiteSpace(value.Token)) value.Token = next.Sources[old].Token;
+            value.CredentialRevision = old >= 0 && value.Token == next.Sources[old].Token
+                ? next.Sources[old].CredentialRevision : Guid.NewGuid().ToString("N");
             if (value.Enabled && string.IsNullOrWhiteSpace(value.Token)) throw new ArgumentException("توکن اتصال سورس کنترل الزامی است.");
             if (old < 0) next.Sources.Add(value); else next.Sources[old] = value;
             if (!next.Sources.Any(x => x.Id == next.DefaultSourceId && x.Enabled))
@@ -81,15 +87,30 @@ public sealed class ConnectionCatalogStore
 
     public void Upsert(AiConnection input)
     {
-        Validate(input.Name, input.Endpoint, input.Provider is "OpenAICompatible" or "AzureOpenAI" or "Ollama");
+        var acp = input.Provider == "AgentClientProtocol";
+        if (acp)
+        {
+            if (string.IsNullOrWhiteSpace(input.Name)) throw new ArgumentException("نام اتصال الزامی است.");
+            input.AgentCommand = input.AgentCommand.Trim();
+            if (input.AgentCommand.Length is 0 or > 2000) throw new ArgumentException("مسیر یا نام فرمان ACP الزامی است.");
+            ValidateAgentArguments(input.AgentArguments);
+            input.Endpoint = "acp+stdio://local";
+            // ACP model selection is agent-owned unless a negotiated session config is applied.
+            // Keep the catalog honest instead of pretending an arbitrary model id was selected.
+            input.Model = AcpAgentChatClient.DefaultModel;
+            input.ApiKey = "";
+        }
+        else Validate(input.Name, input.Endpoint, input.Provider is "OpenAICompatible" or "AzureOpenAI" or "Ollama");
         if (string.IsNullOrWhiteSpace(input.Model)) throw new ArgumentException("نام مدل الزامی است.");
         lock (gate)
         {
             var next = database.ReadCatalog();
             var old = next.Models.FindIndex(x => x.Id == input.Id);
             var value = Clone(input);
-            if (old >= 0 && string.IsNullOrWhiteSpace(value.ApiKey)) value.ApiKey = next.Models[old].ApiKey;
-            if (value.Enabled && value.Provider != "Ollama" && string.IsNullOrWhiteSpace(value.ApiKey))
+            if (!acp && old >= 0 && string.IsNullOrWhiteSpace(value.ApiKey)) value.ApiKey = next.Models[old].ApiKey;
+            value.CredentialRevision = old >= 0 && value.ApiKey == next.Models[old].ApiKey
+                ? next.Models[old].CredentialRevision : Guid.NewGuid().ToString("N");
+            if (value.Enabled && value.Provider is not ("Ollama" or "AgentClientProtocol") && string.IsNullOrWhiteSpace(value.ApiKey))
                 throw new ArgumentException("کلید API برای این سرویس الزامی است.");
             if (old < 0) next.Models.Add(value); else next.Models[old] = value;
             if (!next.Models.Any(x => x.Id == next.DefaultModelId && x.Enabled))
@@ -154,6 +175,18 @@ public sealed class ConnectionCatalogStore
         if (!knownProvider) throw new ArgumentException("نوع سرویس پشتیبانی نمی‌شود.");
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new ArgumentException("نشانی سرویس باید HTTPS باشد.");
+    }
+
+    internal static string[] ValidateAgentArguments(string json)
+    {
+        try
+        {
+            var args=JsonSerializer.Deserialize<string[]>(json);
+            if(args is null || args.Length>32 || args.Any(x=>x is null || x.Length>2000 || x.Contains('\0')))
+                throw new ArgumentException("آرگومان‌های ACP باید یک آرایه JSON از حداکثر ۳۲ رشته باشند.");
+            return args;
+        }
+        catch(JsonException) { throw new ArgumentException("آرگومان‌های ACP باید آرایه JSON باشند؛ مانند [\"acp\"]."); }
     }
 
     private static ConnectionCatalog MigrateLegacy(IDataProtectionProvider protection, IConfiguration config, string dir)

@@ -14,6 +14,7 @@ public sealed class PublicationTests
         public int HeadReads;
         public bool ChangeBeforeWrite;
         public bool RejectWrite;
+        public bool DeletionOnly;
         public List<object> Notes=[];
         public List<object> Discussions=[];
         public List<string> Labels=[];
@@ -54,13 +55,23 @@ public sealed class PublicationTests
             else if(path.EndsWith("/user")) payload=new {id=1};
             else if(path.EndsWith("/notes")) payload=Notes;
             else if(path.EndsWith("/discussions")) payload=Discussions;
-            else if(path.EndsWith("/diffs")) payload=new[]{new {old_path="Old.cs",new_path="New.cs",diff="@@ -0,0 +1 @@\n+code"}};
+            else if(path.EndsWith("/diffs")) payload=new[]{new {old_path="Old.cs",new_path="New.cs",diff=DeletionOnly?"@@ -1 +0,0 @@\n-code":"@@ -0,0 +1 @@\n+code"}};
             else if(path.EndsWith("/statuses")) payload=Statuses;
             else { HeadReads++; payload=new {sha=ChangeBeforeWrite && HeadReads>1 ? "new" : Sha,state="opened",labels=Labels,web_url="https://internal.example/mr/4",diff_refs=new {base_sha="base",start_sha="start",head_sha="head"}}; }
             return new(HttpStatusCode.OK) {Content=new StringContent(JsonSerializer.Serialize(payload),System.Text.Encoding.UTF8,"application/json")};
         }
     }
     private static SourceConnection Connection()=>new() {BaseUrl="https://public.example",Token="test"};
+    [Fact]
+    public async Task DeletionWithoutAnAddedLineHasNoInlineAnchorAndEvaluationMakesZeroWrites()
+    {
+        using var server=new Server{DeletionOnly=true};var provider=new GitLabProvider(server);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>provider.PublishReviewAsync(Connection(),Run(),default));Assert.Empty(server.Discussions);Assert.Empty(server.Notes);Assert.Equal(0,server.Writes);
+        server.Writes=0;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>provider.PublishReviewAsync(Connection(),Run() with{Origin="Evaluation",Profile=new(){EngineMode=CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic}},default));
+        Assert.Equal(0,server.Writes);
+    }
+
     [Fact]
     public async Task RetryDoesNotDuplicateSummaryOrInlineAndSupportsRenames()
     {

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodeReviewer.Web\CodeReviewer.Web.csproj" />
+    <ProjectReference Include="..\..\src\CodeReviewer.SandboxRunner\CodeReviewer.SandboxRunner.csproj" />
   </ItemGroup>
 
 </Project>

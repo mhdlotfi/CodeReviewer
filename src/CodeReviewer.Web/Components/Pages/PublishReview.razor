@@ -2,6 +2,8 @@
 @using CodeReviewer.Web.Services
 @inject SqlDataStore Database
 @inject ReviewPublicationService Publisher
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Authentication
+@inject CodeReviewer.Web.Services.Agentic.AgenticRunContextStore Contexts
 <PageTitle>کامنت مرج ریکوست | بازبین کد</PageTitle>
 <div class="page-heading"><div><div class="eyebrow">بازبینی / انتشار</div><h1>کامنت مرج ریکوست</h1><p>متن خلاصهٔ این اجرا؛ انتشار مجدد همان کامنت را همگام می‌کند.</p></div><a class="button button-secondary" href="@($"/reviews/{RunId}")">بازگشت به گزارش</a></div>
 @if(message is not null) { <div class="notice" role="status">@message</div> }
@@ -24,8 +26,11 @@ else {
     private ReviewRun? run;
     private string? message,url;
     private bool busy;
-    protected override void OnParametersSet() {
+    protected override async Task OnParametersSetAsync() {
         run=Database.History(id:RunId).FirstOrDefault();
+        if(run?.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic)
+            try{Contexts.Read((await Authentication.GetAuthenticationStateAsync()).User,RunId);}
+            catch(UnauthorizedAccessException){run=null;message="مجوز مشاهدهٔ این بازبینی تغییر کرده است.";return;}
         if(run is not null && Database.ReadSnapshot<System.Text.Json.JsonElement>(run.MergeRequest.ConnectionId,$"publication:{RunId}") is var saved && saved.ValueKind==System.Text.Json.JsonValueKind.Object) {
             if(saved.TryGetProperty("Url",out var link)) { url=link.GetString(); message="این نتیجه قبلاً منتشر شده است."; }
             else if(saved.TryGetProperty("Reason",out var reason)) message=reason.GetString();
@@ -33,7 +38,7 @@ else {
     }
     private async Task Publish() {
         busy=true; message=null;
-        try { url=await Publisher.PublishAsync(RunId); message="کامنت با موفقیت همگام شد."; }
+        try { using var actor=CodeReviewer.Web.Services.Agentic.ReviewActorContext.Push((await Authentication.GetAuthenticationStateAsync()).User);url=await Publisher.PublishAsync(RunId); message="کامنت با موفقیت همگام شد."; }
         catch(Exception ex) { message=ex is InvalidOperationException ? ex.Message : "انتشار ناموفق بود؛ لاگ اجرا را بررسی کنید."; }
         finally { busy=false; }
     }
