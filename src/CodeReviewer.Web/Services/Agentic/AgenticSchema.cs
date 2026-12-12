@@ -62,7 +62,7 @@ public static class AgenticSchema
         """);
     public static SqlSchemaMigration Calibration { get; } = new("agentic-calibration-v1", """
         IF COL_LENGTH('dbo.Connections','CredentialRevision') IS NULL
-            ALTER TABLE dbo.Connections ADD CredentialRevision varchar(100) NOT NULL DEFAULT 'legacy';
+            ALTER TABLE dbo.Connections ADD CredentialRevision varchar(100) NOT NULL DEFAULT 'initial';
         CREATE TABLE dbo.ModelCapabilitySnapshots(
             Id uniqueidentifier NOT NULL PRIMARY KEY, ConnectionId uniqueidentifier NOT NULL,
             Fingerprint varchar(64) NOT NULL, Version int NOT NULL CHECK(Version=1),

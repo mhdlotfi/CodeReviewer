@@ -69,8 +69,20 @@
     </section>
     }
     @if(View=="review") {
-    <section class="panel"><div class="panel-heading"><div><h2>شروع بازبینی</h2><p>برای مقایسه، همین درخواست را با مدل یا پروفایل دیگری دوباره بررسی کنید؛ هر اجرا گزارش جداگانه دارد.</p></div><a href="/profiles" class="text-button">مدیریت پروفایل‌ها</a></div><div class="filters"><label>روش بازبینی<select @bind="profileId" @bind:after="SelectProfile">@foreach(var p in profiles) { <option value="@p.Id">@p.Name</option> }</select></label><label>مدل این اجرا<select @bind="modelId"><option value="@Guid.Empty">انتخاب مدل فعال</option>@foreach(var m in models) { <option value="@m.Id">@m.Name · @m.Model</option> }</select></label><label>تعداد تلاش مجدد مدل<input type="number" min="0" max="10" @bind="modelRetryCount" /><small>پیش‌فرض ۳؛ علاوه بر درخواست اولیه. صفر یعنی بدون تکرار.</small></label><label class="check-field"><input type="checkbox" @bind="publishToMergeRequest" /> کامنت‌گذاری و ارسال نتیجه روی Merge Request</label><div class="filter-action"><button class="button button-primary" disabled="@(modelId==Guid.Empty || selected.Sha.Length==0)" @onclick="FullReview">شروع بازبینی</button><a class="text-button" href="/history">گزارش اجراها</a></div></div></section>
-    <div class="notice">حوزه‌ها: @string.Join("، ",(profiles.FirstOrDefault(p=>p.Id==profileId)?.Domains ?? []).Select(d=>ReviewDomain.Available[d.Key])) · همهٔ فایل‌های متنی بررسی می‌شوند. مهلت پاسخ هر بخش: @(profiles.FirstOrDefault(x=>x.Id==profileId)?.ModelTimeoutSeconds ?? 60) ثانیه. اگر پاسخ یک بخش کامل نباشد، آن فایل ناموفق ثبت می‌شود و فایل‌های دیگر ادامه می‌یابند. می‌توانید مدل یا پروفایل را عوض کنید و دوباره «شروع بازبینی» را بزنید.</div>
+    <section class="panel simple-start-review">
+        <div class="panel-heading"><div><h2>شروع بازبینی</h2><p>روش بررسی و مدل را انتخاب کنید. تنظیمات فنی از روش انتخابی خوانده می‌شوند.</p></div><a href="/profiles" class="text-button">روش‌های بازبینی</a></div>
+        <div class="review-form simple-start-form">
+            <label>روش بازبینی<select @bind="profileId" @bind:after="SelectProfile">@foreach(var p in profiles) { <option value="@p.Id">@p.Name</option> }</select></label>
+            <label>مدل هوش مصنوعی<select @bind="modelId"><option value="@Guid.Empty">انتخاب مدل فعال</option>@foreach(var m in models) { <option value="@m.Id">@m.Name · @m.Model</option> }</select></label>
+            @if (SelectedProfile is { } method) {
+                <div class="full review-selection-summary"><strong>@ReviewProfilePolicy.DepthLabel(method.Strictness)</strong><p>@ReviewProfilePolicy.Description(method.Strictness)</p><div class="profile-domain-tags">@foreach(var d in method.Domains) { <span>@ReviewDomain.Available.GetValueOrDefault(d.Key,d.Key)</span> }</div></div>
+            }
+            @if (modelId == Guid.Empty) { <div class="notice full">یک مدل فعال انتخاب کنید. <a href="/settings/models">مدیریت مدل‌ها</a></div> }
+            <div class="full report-note">نتیجه ابتدا در سامانه ذخیره می‌شود. در حالت پیش‌فرض هیچ کامنتی روی درخواست منتشر نمی‌شود.</div>
+            <details class="full advanced-settings"><summary>انتشار خودکار (اختیاری)</summary><label class="check-field"><input type="checkbox" @bind="publishToMergeRequest" /> ارسال نتیجه و کامنت روی درخواست ادغام</label></details>
+            <div class="full form-actions simple-profile-actions"><button class="button button-primary" disabled="@(modelId==Guid.Empty || selected.Sha.Length==0 || SelectedProfile is null)" @onclick="FullReview">شروع بازبینی</button><a class="text-button" href="/history">گزارش اجراها</a></div>
+        </div>
+    </section>
     }
     @if(View is "note" or "help" or "decision" or "notes") {
     @if(View is "note" or "help") { <div class="panel review-form"><label>فایل<select @bind="selectedFilePath" @bind:after="ChangeFile">@foreach(var f in files) { <option value="@f.Path">@f.Path</option> }</select></label></div> }
@@ -166,10 +178,15 @@
     private void ChangeFile() { noteLine=null; }
     private Guid profileId;
     private bool publishToMergeRequest;
-    private int modelRetryCount = 3;
     private IReadOnlyList<ReviewProfile> profiles=[];
     private void SelectNoteLine(int line) { noteLine=line; Navigation.NavigateTo(TaskUrl("note")); }
-    private void SelectProfile() { var p=profiles.FirstOrDefault(x=>x.Id==profileId); modelRetryCount=p?.ModelRetryCount ?? 3; if(p?.ModelId is Guid id) modelId=id; }
+    private ReviewProfile? SelectedProfile => profiles.FirstOrDefault(x=>x.Id==profileId);
+    private void SelectProfile()
+    {
+        var catalog=Catalog.Snapshot();
+        models=catalog.Models.Where(m=>m.Enabled).ToArray();
+        modelId=ReviewProfilePolicy.ResolveModel(SelectedProfile,catalog) ?? Guid.Empty;
+    }
     private int listPage=1;
     private bool busy;
     private bool showWindowsSignIn;
@@ -182,7 +199,7 @@
     protected override async Task OnInitializedAsync()
     {
         var catalog = Catalog.Snapshot(); sources = catalog.Sources.Where(x => x.Enabled).ToArray(); models = catalog.Models.Where(x => x.Enabled).ToArray();
-        modelId = catalog.DefaultModelId ?? Guid.Empty; requests = Database.KnownRequests(); profiles=Database.Profiles(); profileId=(profiles.FirstOrDefault(x=>x.Strictness=="Balanced") ?? profiles.First()).Id; SelectProfile();
+        modelId = catalog.DefaultModelId ?? Guid.Empty; requests = Database.KnownRequests(); profiles=Database.Profiles(); profileId=ReviewProfilePolicy.Default(profiles).Id; SelectProfile();
         author = (await Authentication.GetAuthenticationStateAsync()).User.Identity?.Name ?? "کاربر توسعهٔ محلی";
     }
     private string SourceName(Guid id) => Catalog.Snapshot().Sources.FirstOrDefault(x => x.Id == id)?.Name ?? "اتصال حذف‌شده";
@@ -199,7 +216,7 @@
         {
             showWindowsSignIn=(await Authentication.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated!=true;
             error=showWindowsSignIn
-                ? $"برای اجرای بازبینی Agentic ابتدا وارد شوید. از گزینهٔ «{SignInLabel}» استفاده کنید و سپس درخواست را دوباره انتخاب کنید."
+                ? $"برای اجرای بازبینی ابتدا وارد شوید. از گزینهٔ «{SignInLabel}» استفاده کنید و سپس درخواست را دوباره انتخاب کنید."
                 : "حساب واردشده مجوز لازم برای این مخزن یا بازبینی را ندارد؛ مدیر باید دسترسی همین حساب را بررسی کند.";
         }
         catch(TimeoutException ex) { error=ex.Message; }
@@ -220,7 +237,7 @@
     private Task SaveDecision() => Run("در حال ذخیرهٔ جمع‌بندی…", () => { Workspace.SaveDecision(selected!,decision,summary,author); summary=""; entries=Database.ReviewEntries(selected!); message="جمع‌بندی این نسخه ذخیره شد."; Navigation.NavigateTo(TaskUrl("notes")); return Task.CompletedTask; });
     private Task FullReview() => Run("در حال کنترل دسترسی و نسخه، سپس ثبت در صف پردازش…", async () => {
         liveRunId=await StartService.StartAsync((await Authentication.GetAuthenticationStateAsync()).User,
-            new(selected!.ConnectionId,selected.RepositoryId,selected.Number,modelId,profileId,publishToMergeRequest,modelRetryCount,selected.Sha),CancellationToken.None);
+            new(selected!.ConnectionId,selected.RepositoryId,selected.Number,modelId,profileId,publishToMergeRequest,null,selected.Sha),CancellationToken.None);
         Navigation.NavigateTo($"/reviews/{liveRunId}/log");
     });
     private Task Ask() => Run("مدل در حال بررسی پرسش شماست…", async () => { await Workspace.AskAsync(selected!,currentFile!,modelId,question,author); question=""; entries=Database.ReviewEntries(selected!); message="پاسخ AI در گفتگو ذخیره شد."; });

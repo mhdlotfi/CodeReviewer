@@ -126,14 +126,14 @@ public sealed class NativeReviewPipelineSqlTests
     }
 
     [SqlServerFact]
-    public void HistoricalRunWithoutManifestUsesExplicitLegacyProjection()
+    public void ContextAwareRunWithoutManifestHasNoNativeProjection()
     {
         using var f = new AgenticSqlDatabase(); var db = f.CreateStore();
         var mr = new MergeRequestItem(Guid.NewGuid(), "repo", 1, "title", "head", "https://example.invalid", "author");
-        var run = db.StartReview(mr, "fixture", origin: "Legacy", profile: new ReviewProfile { EngineMode = ReviewEngineMode.Legacy });
+        var run = db.StartReview(mr, "fixture", origin: "ContextAware", profile: new ReviewProfile());
         db.FinishReview(run, "Completed", 0, []);
         var projection = new ReviewPipelineProjection(db, new ReviewPipelineManifestStore(f.Configuration, f.Protection)).ForRun(run);
-        Assert.Equal("Legacy", projection.Status); Assert.False(projection.Available); Assert.Null(projection.ManifestId);
+        Assert.Equal("ContextAware", projection.Status); Assert.False(projection.Available); Assert.Null(projection.ManifestId);
     }
 
     [SqlServerFact]

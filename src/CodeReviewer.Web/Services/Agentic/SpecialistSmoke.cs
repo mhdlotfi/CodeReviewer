@@ -13,7 +13,7 @@ public static class SpecialistSmoke
         {Console.WriteLine(JsonSerializer.Serialize(new{Diagnostic="SpecialistLiveDmp",Passed=false,Reason="CapabilityUnavailable",ModelCalls=0}));Environment.ExitCode=2;return;}
         var policy=services.GetRequiredService<RepositoryPolicyResolver>().Resolve(user,new(original.MergeRequest.ConnectionId,original.MergeRequest.RepositoryId,original.MergeRequest.Sha),
             new(true,new HashSet<EvidenceSourceKind>{EvidenceSourceKind.HeadCode,EvidenceSourceKind.Test,EvidenceSourceKind.Documentation,EvidenceSourceKind.BusinessRule},[],20,12000));
-        var profile=new ReviewProfile{EngineMode=ReviewEngineMode.Agentic,MaxOutputTokens=1024,ModelTimeoutSeconds=35,ModelRetryCount=0,TimeoutSeconds=120};
+        var profile=new ReviewProfile{MaxOutputTokens=1024,ModelTimeoutSeconds=35,ModelRetryCount=0,TimeoutSeconds=120};
         var temporary=db.StartReview(original.MergeRequest,model.Name,"Stage6SpecialistDiagnostic",profile);var root=new ReviewLease(temporary,Guid.NewGuid(),1);
         using var connection=new SqlConnection(SqlConnections.ConnectionString(config));connection.Open();
         try

@@ -30,19 +30,16 @@ builder.Services.AddTransient<ISourceControlProvider, GitLabProvider>();
 builder.Services.AddTransient<ISourceControlProvider, GitHubProvider>();
 builder.Services.AddScoped<SourceControlService>();
 builder.Services.AddScoped<AiReviewService>();
-builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewEngineRouter>();
 builder.Services.AddSingleton<CodeReviewer.Web.Services.Agentic.ReviewActor>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AgenticRunContextStore>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.AgenticPublicationGuard>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewPipelineManifestStore>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewPipelineProjection>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.NativeReviewArtifactStore>();
-builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.INativeReviewPipeline,CodeReviewer.Web.Services.Agentic.NativeReviewPipeline>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewSelectionWaiverService>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.RepositoryRuleCandidateImporter>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewPipelineGroupStore>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.NativeReviewBudgetStore>();
-builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.IAgenticReviewEngine,CodeReviewer.Web.Services.Agentic.AgenticReviewEngine>();
 builder.Services.AddScoped(sp=>sp.GetRequiredService<SqlDataStore>().CreateReviewStepStore());
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.ReviewModelExecutor>();
 builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.IReviewModelExecutor>(sp=>sp.GetRequiredService<CodeReviewer.Web.Services.Agentic.ReviewModelExecutor>());
@@ -91,19 +88,18 @@ builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.CalibratedModelRunt
 builder.Services.AddScoped<ReviewPublicationService>();
 builder.Services.AddSingleton<ReviewJobQueue>();
 builder.Services.AddScoped<ReviewStartService>();
-builder.Services.AddScoped<CodeReviewer.Web.Services.Agentic.RepositoryReviewDefaults>();
 builder.Services.AddHostedService<ReviewWorker>();
 builder.Services.AddScoped<ModelDiscoveryService>();
 builder.Services.AddScoped<ReviewWorkspaceService>();
 
 var app = builder.Build();
 var database = app.Services.GetRequiredService<SqlDataStore>();
+CleanDatabase.RequireFreshOrCurrent(builder.Configuration);
 database.Initialize();
-if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["StartLocalAgenticReview"],out var localAgenticReviewId))
+CleanDatabase.MarkCurrent(builder.Configuration);
+if (builder.Configuration.GetValue<bool>("ImportConnectionCatalog"))
 {
-    using var scope=app.Services.CreateScope();using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(2));
-    await CodeReviewer.Web.Services.Agentic.LocalAgenticReviewStart.StartAsync(scope.ServiceProvider,builder.Configuration,
-        database.History(id:localAgenticReviewId).Single(),timeout.Token);
+    CleanDatabase.ImportCatalog(builder.Configuration, app.Services.GetRequiredService<IDataProtectionProvider>());
     return;
 }
 if(builder.Environment.IsDevelopment() && Guid.TryParse(builder.Configuration["TestSpecialists"],out var specialistReviewId))
@@ -371,7 +367,6 @@ if (builder.Configuration.GetValue<bool>("CheckSourceConnections"))
     return;
 }
 database.RecoverInterruptedReviews();
-database.UpgradeOperationalProfiles();
 app.Services.GetRequiredService<ReviewJobQueue>().Initialize();
 
 // Configure the HTTP request pipeline.

@@ -60,6 +60,100 @@ public sealed class AcpAgentChatClientTests
     public void InvalidArgumentShapeIsRejected()
         => Assert.Throws<ArgumentException>(() => ConnectionCatalogStore.ValidateAgentArguments("acp --stdio"));
 
+    [Fact]
+    public void ModelsAreReadFromNegotiatedConfigOptions()
+    {
+        using var json = JsonDocument.Parse("""
+            {"sessionId":"s1","configOptions":[{"id":"model","name":"Model","currentValue":"gpt-5",
+              "options":[{"value":"gpt-5","name":"GPT-5"},{"value":"fast","name":"Fast"}]}]}
+            """);
+
+        var session = AcpStdioClient.ParseSession(json.RootElement);
+
+        Assert.Equal("s1", session.SessionId);
+        Assert.Equal("gpt-5", session.CurrentModelId);
+        Assert.Equal("model", session.ModelConfigId);
+        Assert.Equal(["gpt-5", "fast"], session.Models.Select(x => x.Id));
+    }
+
+    [Fact]
+    public void ModelsAreReadFromSessionModelState()
+    {
+        using var json = JsonDocument.Parse("""
+            {"sessionId":"s2","models":{"currentModelId":"m1",
+              "availableModels":[{"modelId":"m1","name":"Model One"},{"modelId":"m2","name":"Model Two"}]}}
+            """);
+
+        var session = AcpStdioClient.ParseSession(json.RootElement);
+
+        Assert.Equal("s2", session.SessionId);
+        Assert.Equal("m1", session.CurrentModelId);
+        Assert.Null(session.ModelConfigId);
+        Assert.Equal(["m1", "m2"], session.Models.Select(x => x.Id));
+    }
+
+    [Fact]
+    public void SessionWithoutModelOptionsHasEmptyModelList()
+    {
+        using var json = JsonDocument.Parse("""{"sessionId":"s3"}""");
+
+        var session = AcpStdioClient.ParseSession(json.RootElement);
+
+        Assert.Empty(session.Models);
+        Assert.Null(session.CurrentModelId);
+        Assert.False(session.SupportsModelSelection);
+    }
+
+    [Fact]
+    public void AgentInfoCarriesVersionAuthMethodsAndSessionCapability()
+    {
+        using var json = JsonDocument.Parse("""
+            {"protocolVersion":1,"agentInfo":{"name":"opencode","title":"OpenCode","version":"2.5.1"},
+             "agentCapabilities":{"loadSession":true},
+             "authMethods":[{"id":"oauth","name":"Sign in with OpenCode"},{"id":"token"}]}
+            """);
+
+        var agent = AcpStdioClient.ParseAgentInfo(json.RootElement);
+
+        Assert.Equal("opencode", agent.Name);
+        Assert.Equal("OpenCode", agent.Title);
+        Assert.Equal("2.5.1", agent.Version);
+        Assert.True(agent.LoadSession);
+        Assert.Equal(["Sign in with OpenCode", "token"], agent.AuthMethods);
+    }
+
+    [Fact]
+    public void AuthGuidanceReplacesKeyAndSchemaHintsForAcp()
+    {
+        var text = CodeReviewer.Web.Services.AcpErrors.Describe(
+            new CodeReviewer.Web.Services.Agentic.ModelRequestFailure(
+                CodeReviewer.Web.Services.Agentic.ModelErrorKind.Authentication));
+
+        Assert.Contains("login", text);
+        Assert.DoesNotContain("کلید API", text);
+    }
+
+    [Fact]
+    public void AgentRpcErrorIsForwardedToTheOperator()
+    {
+        var text = CodeReviewer.Web.Services.AcpErrors.Describe(
+            new AcpJsonRpcException(-32603, "This model is hosted outside your region."));
+
+        Assert.Contains("-32603", text);
+        Assert.Contains("outside your region", text);
+    }
+
+    [Fact]
+    public void CmdShimIsLaunchedThroughCmdInsteadOfBlockingOnRedirectedStdin()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var start = AcpExecutable.StartInfo(@"C:\Program Files\nodejs\opencode.cmd", ["acp"], @"C:\work");
+
+        Assert.Equal("cmd.exe", start.FileName);
+        Assert.Equal("/d /s /c \"\"C:\\Program Files\\nodejs\\opencode.cmd\" acp\"", start.Arguments);
+    }
+
     private static AiConnection Model() => new()
     {
         Name = "local", Provider = "AgentClientProtocol", Endpoint = "acp+stdio://local",

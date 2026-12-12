@@ -123,14 +123,14 @@ public class AgenticContractTests
     }
 
     [Fact]
-    public void HistoricalProfileAndQueuePayloadKeepLegacyDefaults()
+    public void NewProfileAndQueuePayloadHaveSafeDefaults()
     {
         var profile = JsonSerializer.Deserialize<ReviewProfile>("{}")!;
-        Assert.Equal(ReviewEngineMode.Legacy, profile.EngineMode);
+        Assert.Equal(1, profile.ModelRetryCount);
         profile.Validate();
         var oldPayload = JsonSerializer.Serialize(new { RunId = Guid.NewGuid(), Request = new MergeRequestItem(Guid.NewGuid(), "repo", 1, "fixture", "head", "https://example.invalid", "fixture"), ModelId = Guid.NewGuid(), Profile = profile });
         var job = JsonSerializer.Deserialize<ReviewJob>(oldPayload)!;
-        Assert.Null(job.EngineFeatures);
+        Assert.Null(job.ProtectedActor);
         Assert.False(job.PublishToMergeRequest);
     }
 }

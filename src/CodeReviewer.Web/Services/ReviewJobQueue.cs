@@ -4,7 +4,7 @@ using CodeReviewer.Web.Services.Agentic;
 
 namespace CodeReviewer.Web.Services;
 
-public sealed record ReviewJob(Guid RunId,MergeRequestItem Request,Guid ModelId,ReviewProfile Profile,bool PublishToMergeRequest=false,AgenticFeatureSnapshot? EngineFeatures=null,string? ProtectedActor=null);
+public sealed record ReviewJob(Guid RunId,MergeRequestItem Request,Guid ModelId,ReviewProfile Profile,bool PublishToMergeRequest=false,string? ProtectedActor=null);
 
 public sealed class ReviewJobQueue(IConfiguration config,SqlDataStore database,ConnectionCatalogStore catalog,ReviewActor? actors=null)
 {
@@ -16,23 +16,20 @@ public sealed class ReviewJobQueue(IConfiguration config,SqlDataStore database,C
         using var connection=Open();
         SqlSchemaMigrations.Apply(connection,AgenticSchema.Durability);
     }
-    public Guid Enqueue(MergeRequestItem mr,Guid modelId,Guid profileId,bool publishToMergeRequest=false,int? modelRetryCount=null,System.Security.Claims.ClaimsPrincipal? user=null,ReviewEngineMode? engineOverride=null)
+    public Guid Enqueue(MergeRequestItem mr,Guid modelId,Guid profileId,bool publishToMergeRequest=false,int? modelRetryCount=null,System.Security.Claims.ClaimsPrincipal? user=null)
     {
         var profile=database.Profiles().Single(p=>p.Id==profileId);
-        if(engineOverride.HasValue)profile.EngineMode=engineOverride.Value;
         if(modelRetryCount.HasValue) profile.ModelRetryCount=modelRetryCount.Value;
         profile.Validate(); profile.ModelId=modelId;
-        if(profile.EngineMode==ReviewEngineMode.Agentic && (user?.Identity?.IsAuthenticated!=true || actors is null))
-            throw new UnauthorizedAccessException("برای بازبینی Agentic با هویت معتبر وارد شوید.");
         var model=catalog.Snapshot().Models.Single(m=>m.Id==modelId && m.Enabled);
         foreach(var id in profile.Domains.Where(d=>d.ModelId.HasValue).Select(d=>d.ModelId!.Value))
             if(!catalog.Snapshot().Models.Any(m=>m.Id==id && m.Enabled)) throw new ArgumentException("مدل یکی از حوزه‌ها غیرفعال یا حذف شده است.");
-        var run=database.StartReview(mr,model.Name+" / "+model.Model,profile:profile);
+        var run=database.StartReview(mr,model.Name+" / "+model.Model,origin:"ContextAware",profile:profile);
         try
         {
             using var c=Open(); using var q=c.CreateCommand();
             q.CommandText="INSERT dbo.ReviewJobs (RunId,Payload,State) VALUES (@id,@payload,'Queued')";
-            q.Parameters.AddWithValue("@id",run); q.Parameters.AddWithValue("@payload",JsonSerializer.Serialize(new ReviewJob(run,mr,modelId,profile,publishToMergeRequest,AgenticFeatureSnapshot.Read(config),user?.Identity?.IsAuthenticated==true?actors?.Freeze(run,user):null))); q.ExecuteNonQuery();
+            q.Parameters.AddWithValue("@id",run); q.Parameters.AddWithValue("@payload",JsonSerializer.Serialize(new ReviewJob(run,mr,modelId,profile,publishToMergeRequest,user?.Identity?.IsAuthenticated==true?actors?.Freeze(run,user):null))); q.ExecuteNonQuery();
             database.AppendReviewEvent(run,"در صف پردازش سرور؛ می‌توانید صفحه را ببندید. نتیجه و لاگ در سوابق در دسترس است."); return run;
         }
         catch { database.FinishReview(run,"Failed",0,[],"ثبت در صف SQL ناموفق بود."); throw; }
@@ -46,12 +43,11 @@ public sealed class ReviewJobQueue(IConfiguration config,SqlDataStore database,C
                 WHERE r.Status='Completed' AND (j.State='Queued' OR j.State='Running' AND j.LeaseExpiresUtc<=SYSUTCDATETIME());
             ;WITH job AS (SELECT TOP(1) * FROM dbo.ReviewJobs WITH (UPDLOCK,READPAST,ROWLOCK)
                 WHERE (State='Queued' OR State='Running' AND LeaseExpiresUtc<=SYSUTCDATETIME())
-                    AND (@dispatchPaused=0 OR NOT EXISTS(SELECT 1 FROM dbo.OrchestratorSessions s WHERE s.RunId=ReviewJobs.RunId)) ORDER BY CreatedUtc)
+                    ORDER BY CreatedUtc)
             UPDATE job SET State='Running',LeaseOwner=@owner,LeaseExpiresUtc=DATEADD(second,60,SYSUTCDATETIME()),
                 HeartbeatUtc=SYSUTCDATETIME(),LeaseFence=LeaseFence+1 OUTPUT inserted.Payload,inserted.RunId,inserted.LeaseFence;
             """;
         q.Parameters.AddWithValue("@owner",owner);
-        q.Parameters.AddWithValue("@dispatchPaused",config.GetValue<bool>("ReviewEngine:Agentic:DispatchPaused"));
         ReviewJob? result=null; long fence=0;
         using(var reader=q.ExecuteReader()) if(reader.Read()) { result=JsonSerializer.Deserialize<ReviewJob>(reader.GetString(0)); fence=reader.GetInt64(2); }
         if(result is not null)
@@ -124,7 +120,7 @@ public sealed class ReviewWorker(ReviewJobQueue queue,IServiceScopeFactory scope
                 database.AppendReviewEvent(job.RunId,"پردازشگر بازبینی را از صف دریافت کرد؛ در حال آماده‌سازی اجرا و کنترل نسخهٔ درخواست است.");
                 if(queue.IsCancelled(job.RunId)) cancel.Cancel();
                 var operation=scope.ServiceProvider.GetRequiredService<AiReviewService>().ReviewAsync(job.Request,job.ModelId,cancel.Token,
-                    existingRunId:job.RunId,frozenProfile:job.Profile,publishToMergeRequest:job.PublishToMergeRequest,frozenEngineFeatures:job.EngineFeatures ?? new());
+                    existingRunId:job.RunId,frozenProfile:job.Profile,publishToMergeRequest:job.PublishToMergeRequest);
                 var heartbeat=System.Diagnostics.Stopwatch.StartNew();
                 try
                 {

@@ -7,20 +7,18 @@ namespace CodeReviewer.Web.Services;
 public sealed record ReviewStartRequest(Guid ConnectionId,string RepositoryId,int Number,Guid? ModelId=null,Guid? ProfileId=null,
     bool PublishToMergeRequest=false,int? ModelRetryCount=null,string? ExpectedSha=null);
 
-public sealed class ReviewStartService(ConnectionCatalogStore catalog,SqlDataStore database,SourceControlService source,ReviewJobQueue queue,RepositoryAccessStore access,RepositoryReviewDefaults? defaults=null)
+public sealed class ReviewStartService(ConnectionCatalogStore catalog,SqlDataStore database,SourceControlService source,ReviewJobQueue queue)
 {
     public async Task<Guid> StartAsync(ClaimsPrincipal user,ReviewStartRequest input,CancellationToken ct)
     {
         ContractGuard.Id(input.ConnectionId);ContractGuard.Require(ContractGuard.Text(input.RepositoryId,200) && input.Number>0,"درخواست معتبر نیست.");
-        var profile=input.ProfileId is {} id?database.Profiles().Single(p=>p.Id==id):database.Profiles().First();
-        var mode=input.ProfileId.HasValue?profile.EngineMode:defaults?.Resolve(input.ConnectionId,input.RepositoryId) ?? profile.EngineMode;
-        if(mode==ReviewEngineMode.Agentic && access.Revision(user,input.ConnectionId,input.RepositoryId) is null)
-            throw new UnauthorizedAccessException("دسترسی معتبر به مخزن لازم است.");
-        var model=input.ModelId ?? profile.ModelId ?? catalog.Snapshot().DefaultModelId ?? throw new ArgumentException("مدل فعال را انتخاب کنید.");
+        var profiles=database.Profiles();
+        var profile=input.ProfileId is {} id?profiles.SingleOrDefault(p=>p.Id==id) ?? throw new ArgumentException("روش بازبینی پیدا نشد."):ReviewProfilePolicy.Default(profiles);
+        var model=ReviewProfilePolicy.ResolveModel(profile,catalog.Snapshot(),input.ModelId) ?? throw new ArgumentException("مدل فعال را انتخاب کنید.");
         var request=(await source.GetOpenRequestsAsync(input.ConnectionId,input.RepositoryId,ct)).SingleOrDefault(r=>r.Number==input.Number)
             ?? throw new ArgumentException("درخواست باز پیدا نشد.");
         if(input.ExpectedSha is not null && request.Sha!=input.ExpectedSha)throw new ArgumentException("نسخهٔ درخواست تغییر کرده است؛ فهرست را تازه کنید.");
-        ct.ThrowIfCancellationRequested();return queue.Enqueue(request,model,profile.Id,input.PublishToMergeRequest,input.ModelRetryCount,user,mode);
+        ct.ThrowIfCancellationRequested();return queue.Enqueue(request,model,profile.Id,input.PublishToMergeRequest,input.ModelRetryCount,user);
     }
 }
 

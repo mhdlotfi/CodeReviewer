@@ -68,7 +68,7 @@ public sealed class PublicationTests
         using var server=new Server{DeletionOnly=true};var provider=new GitLabProvider(server);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>provider.PublishReviewAsync(Connection(),Run(),default));Assert.Empty(server.Discussions);Assert.Empty(server.Notes);Assert.Equal(0,server.Writes);
         server.Writes=0;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>provider.PublishReviewAsync(Connection(),Run() with{Origin="Evaluation",Profile=new(){EngineMode=CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic}},default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>provider.PublishReviewAsync(Connection(),Run() with{Origin="Evaluation"},default));
         Assert.Equal(0,server.Writes);
     }
 

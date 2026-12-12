@@ -21,38 +21,26 @@ public class AgenticFoundationSqlTests
     }
 
     [SqlServerFact]
-    public async Task QueuedFeaturesAndActualFacadeKeepFrozenSettingsAndFallbackEvidence()
+    public async Task QueueFreezesProfileAndEmptySourceIsNotReportedAsSuccessful()
     {
         using var fixture = new AgenticSqlDatabase(); var store = fixture.CreateStore();
-        var config = (IConfigurationRoot)fixture.Configuration;
-        config["ReviewEngine:Agentic:Enabled"] = "true";
-        config["ReviewEngine:Agentic:Memory"] = "true";
-        var catalog = new ConnectionCatalogStore(fixture.Protection, config, store);
-        var sourceConnection = new SourceConnection { Name = "fixture", BaseUrl = "https://example.invalid", Token = "fixture-token" };
-        var model = new AiConnection { Name = "fixture", Endpoint = "https://example.invalid", Model = "scripted", ApiKey = "fixture-key" };
-        catalog.Upsert(sourceConnection); catalog.Upsert(model);
-        var profile = new ReviewProfile { EngineMode = ReviewEngineMode.Agentic }; store.SaveProfile(profile);
-        var request = new MergeRequestItem(sourceConnection.Id, "fixture", 1, "fixture", "head", "https://example.invalid/mr/1", "fixture");
-        var queue = new ReviewJobQueue(config, store, catalog,new ReviewActor(fixture.Protection)); queue.Initialize();
-        var user=new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier,"fixture")],"fixture"));
-        var run = queue.Enqueue(request, model.Id, profile.Id,user:user);
+        var config = fixture.Configuration;
+        var catalog = new ConnectionCatalogStore(fixture.Protection,config,store);
+        var connection = new SourceConnection { Name="fixture", BaseUrl="https://example.invalid", Token="fixture-token" };
+        var model = new AiConnection { Name="fixture", Endpoint="https://example.invalid", Model="scripted", ApiKey="fixture-key" };
+        catalog.Upsert(connection); catalog.Upsert(model);
+        var profile = ReviewProfilePolicy.Create(); profile.Name="snapshot"; store.SaveProfile(profile);
+        var request = new MergeRequestItem(connection.Id,"fixture",1,"fixture","head","https://example.invalid/mr/1","fixture");
+        var queue = new ReviewJobQueue(config,store,catalog); queue.Initialize();
+        var run = queue.Enqueue(request,model.Id,profile.Id);
         Assert.Equal(1,queue.WaitingPosition(run));
-        Assert.Null(queue.WaitingPosition(Guid.NewGuid()));
-        config["ReviewEngine:Agentic:Enabled"] = "false";
-        profile.EngineMode = ReviewEngineMode.Legacy; store.SaveProfile(profile);
-        var job = queue.Claim()!;
-        Assert.Null(queue.WaitingPosition(run));
-        Assert.Equal(run, job.RunId); Assert.True(job.EngineFeatures!.Enabled); Assert.True(job.EngineFeatures.Memory);
-        Assert.Equal(ReviewEngineMode.Agentic, job.Profile.EngineMode);
-        var source = new SourceControlService(catalog, [new EmptySource()], store);
-        var service = new AiReviewService(catalog, source, store, new NoNetwork(), new ReviewEngineRouter(config, []));
-        var starts = 0;
-        await service.ReviewAsync(job.Request, job.ModelId, existingRunId:job.RunId, frozenProfile:job.Profile,
-            frozenEngineFeatures:job.EngineFeatures, onStarted:_ => { starts++; return Task.CompletedTask; });
-        var selection = store.ReadSnapshot<ReviewEngineSelection>(request.ConnectionId, $"engine:{run}")!;
-        Assert.Equal("AgenticUnavailable", selection.ReasonCode); Assert.Equal(ReviewEngineMode.Legacy, selection.Selected);
-        Assert.True(selection.Features.Enabled); Assert.Equal(1, starts);
-        Assert.Equal("Completed", store.ReadReviewLog(run)!.Status);
+        profile.Name="changed"; store.SaveProfile(profile);
+        var job=queue.Claim()!; Assert.Equal(run,job.RunId); Assert.Equal("snapshot",job.Profile.Name);
+        var service = new AiReviewService(catalog,new SourceControlService(catalog,[new EmptySource()],store),store,new NoNetwork());
+        await service.ReviewAsync(job.Request,job.ModelId,existingRunId:job.RunId,frozenProfile:job.Profile);
+        Assert.Equal("Incomplete",store.ReadReviewLog(run)!.Status);
+        Assert.Equal("ContextAware",store.History(id:run).Single().Origin);
+        Assert.Equal("snapshot",store.History(id:run).Single().Profile!.Name);
     }
     [Fact]
     public void AcceptanceRequiresSqlWhenRequested()
@@ -83,7 +71,7 @@ public class AgenticFoundationSqlTests
         Assert.Equal(1, fixture.Scalar("SELECT COUNT(*) FROM dbo.AppMigrations WHERE Id='agentic-foundation-v1'"));
         Assert.Equal("fixture original", store.Profiles().Single(p => p.Id == profile.Id).Prompt);
         Assert.Equal("Completed", Assert.Single(store.History(id:graph.Run)).Status);
-        Assert.Equal(ReviewEngineMode.Legacy, Assert.Single(store.History(id:graph.Run)).Profile!.EngineMode);
+        Assert.NotNull(Assert.Single(store.History(id:graph.Run)).Profile);
     }
 
     [SqlServerFact]

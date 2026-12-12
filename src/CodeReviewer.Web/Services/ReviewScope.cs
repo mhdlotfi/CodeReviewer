@@ -9,15 +9,6 @@ public static class ReviewScope
     {
         if(file.Generated || Regex.IsMatch(file.Path,@"(^|/)(bin|obj|node_modules|vendor)/|\.(g|generated|designer)\.cs$|\.min\.(js|css)$|(^|/)(package-lock\.json|yarn\.lock|packages\.lock\.json)$",RegexOptions.IgnoreCase)) return "فایل تولیدشده یا وابستگی";
         if(Documentation(file.Path) && !profile.ReviewDocumentation) return "مستندات؛ خارج از تحلیل زمان اجرا";
-        // Only ignore changes proven identical after edge-whitespace normalization.
-        // Do not collapse interior whitespace, string literals, or indentation-sensitive languages.
-        if(file.Path.EndsWith(".cs",StringComparison.OrdinalIgnoreCase) && !file.Diff.Contains("\"\"\"") && !file.Diff.Contains("@\""))
-        {
-            var rows=DiffDocument.Parse(file.Diff);
-            var added=rows.Where(r=>r.Kind=="added").Select(r=>r.Text.Trim()).ToArray();
-            var removed=rows.Where(r=>r.Kind=="removed").Select(r=>r.Text.Trim()).ToArray();
-            if(added.Length>0 && added.SequenceEqual(removed) && added.All(l=>!l.Contains('"'))) return "فقط فاصلهٔ ابتدا یا انتهای خط";
-        }
         return null;
     }
     public static IReadOnlyList<ReviewDomain> Route(ChangedFile file,ReviewProfile profile)

@@ -191,7 +191,7 @@ public class AgenticOrchestratorTests
     }
 
     [SqlServerFact]
-    public async Task UnsupportedPlannerSignalsLegacyBeforeAnyModelRequest()
+    public async Task UnsupportedPlannerFailsBeforeAnyModelRequest()
     {
         using var f=new Fixture(plan:false);
         await Assert.ThrowsAsync<PlannerProtocolUnavailableException>(()=>f.Orchestrator().AdvanceAsync(f.User,f.Policy,f.Run,f.Model,f.Profile,default));

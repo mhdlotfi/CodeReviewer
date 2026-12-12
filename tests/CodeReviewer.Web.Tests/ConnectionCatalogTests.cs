@@ -32,6 +32,16 @@ public sealed class ConnectionCatalogTests : IDisposable
         using var command=connection.CreateCommand(); command.CommandText=$"ALTER DATABASE [{dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{dbName}]"; command.ExecuteNonQuery();
     }
 
+    [SqlServerFact]
+    public void CurrentDatabaseCannotBeMistakenForEmptyInstallation()
+    {
+        var protection=new EphemeralDataProtectionProvider();
+        CreateStore(protection,new ConfigurationBuilder().Build());
+        var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["ConnectionStrings:CodeReviewer"]=testConnection }).Build();
+        Assert.Throws<InvalidOperationException>(()=>CleanDatabase.RequireFreshOrCurrent(config));
+        Assert.Equal(3,new SqlDataStore(config,protection).Profiles().Count);
+    }
+
     [Fact]
     public void HistoryPagesInSqlAndLoadsReportById()
     {
@@ -63,7 +73,7 @@ public sealed class ConnectionCatalogTests : IDisposable
         var queue=new ReviewJobQueue(config,database,catalog); queue.Initialize();
         var id=queue.Enqueue(mr,model.Id,profile.Id,publishToMergeRequest:true,modelRetryCount:1);
         profile.Name="changed"; database.SaveProfile(profile);
-        var first=queue.Claim()!; Assert.Equal(id,first.RunId); Assert.NotEqual("changed",first.Profile.Name); Assert.True(first.PublishToMergeRequest); Assert.Equal(1,first.Profile.ModelRetryCount); Assert.Equal(3,database.Profiles().Single(p=>p.Id==profile.Id).ModelRetryCount); Assert.Equal(1,database.History(id:id).Single().Profile!.ModelRetryCount); Assert.Null(queue.Claim());
+        var first=queue.Claim()!; Assert.Equal(id,first.RunId); Assert.NotEqual("changed",first.Profile.Name); Assert.True(first.PublishToMergeRequest); Assert.Equal(1,first.Profile.ModelRetryCount); Assert.Equal(1,database.Profiles().Single(p=>p.Id==profile.Id).ModelRetryCount); Assert.Equal(1,database.History(id:id).Single().Profile!.ModelRetryCount); Assert.Null(queue.Claim());
         queue.Initialize(); Assert.Null(queue.Claim()); // Startup دیگر lease زنده را پس نمی‌گیرد.
         queue.Cancel(id); Assert.True(queue.IsCancelled(id)); queue.Finish(id,false); Assert.Null(queue.Claim());
         var recovered=queue.Enqueue(mr,model.Id,profile.Id);
@@ -143,9 +153,9 @@ public sealed class ConnectionCatalogTests : IDisposable
     [Fact]
     public void GitLabLinksUseConfiguredPublicHostAndPort()
     {
-        var source=new SourceConnection { BaseUrl="https://5.160.84.190:60443" };
-        Assert.Equal("https://5.160.84.190:60443/dmp_portal/dmp/-/merge_requests/4",SourceControlUrls.GitLabWebUrl(source,"https://192.168.1.155/dmp_portal/dmp/-/merge_requests/4"));
-        Assert.Equal("https://5.160.84.190:60443/a?view=diff#L2",SourceControlUrls.GitLabWebUrl(source,"http://internal/a?view=diff#L2"));
+        var source=new SourceConnection { BaseUrl="https://git.example.test:60443" };
+        Assert.Equal("https://git.example.test:60443/dmp_portal/dmp/-/merge_requests/4",SourceControlUrls.GitLabWebUrl(source,"https://git.internal.test/dmp_portal/dmp/-/merge_requests/4"));
+        Assert.Equal("https://git.example.test:60443/a?view=diff#L2",SourceControlUrls.GitLabWebUrl(source,"http://internal/a?view=diff#L2"));
     }
 
     [Theory]
@@ -193,7 +203,7 @@ public sealed class ConnectionCatalogTests : IDisposable
 
     [Theory]
     [InlineData(false,0)]
-    [InlineData(true,3)]
+    [InlineData(true,1)]
     public async Task FullPipelinePersistsImpactWithoutDefectsAndHonorsPublicationChoice(bool publishToMergeRequest,int expectedPublications)
     {
         var protection=new EphemeralDataProtectionProvider();
@@ -247,7 +257,7 @@ public sealed class ConnectionCatalogTests : IDisposable
         Assert.Equal(retryCount+1,factory.Requests);
         var failures=log.Events.Where(e=>e.Message.Contains("خطای درخواست مدل")).ToArray();
         Assert.Equal(retryCount+1,failures.Length);
-        Assert.All(failures,e=>{Assert.Equal("Test.cs",e.File); Assert.Contains("retry-model",e.Message); Assert.Contains("بخش 1/1",e.Message);});
+        Assert.All(failures,e=>{Assert.Equal("Test.cs",e.File); Assert.Contains("retry-model",e.Message); Assert.Contains("واحد",e.Message);});
         Assert.Contains(log.Events,e=>e.Level=="Error" && e.File=="Test.cs");
         Assert.All(log.Events,e=>{Assert.DoesNotContain("private-body",e.Message); Assert.DoesNotContain("private-key",e.Message);});
     }
@@ -375,37 +385,23 @@ public sealed class ConnectionCatalogTests : IDisposable
     }
 
     [Fact]
-    public void MigratesLegacySettingsAndReassignsDisabledDefault()
+    public void EmptyInstallationDoesNotImportOldFilesAndCanReassignDefault()
     {
-
         var dir = Path.Combine(Path.GetTempPath(), "CodeReviewerTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-
         try
         {
-            var provider = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys")));
-            var legacy = "{\"GitLabUrl\":\"https://gitlab.example\",\"GitLabToken\":\"old-token\",\"ModelEndpoint\":\"https://model.example/v1\",\"ModelName\":\"reviewer\",\"ModelKey\":\"old-key\"}";
-            File.WriteAllText(Path.Combine(dir, "connections.protected"),
-                provider.CreateProtector("CodeReviewer.ConnectionSettings.v1").Protect(legacy));
-            var store = CreateStore(provider, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["Storage:DataDirectory"] = dir }).Build());
-            var initial = store.Snapshot();
-            Assert.Single(initial.Sources);
-            Assert.Single(initial.Models);
-            Assert.Equal("old-token", initial.Sources[0].Token);
-
-            var other = new SourceConnection { Name = "Other", Provider = "GitHub", BaseUrl = "https://api.github.com", Token = "new-token" };
-            store.Upsert(other);
-            store.SetDefaultSource(other.Id);
-            var disabled = new SourceConnection { Id = other.Id, Name = other.Name, Provider = other.Provider, BaseUrl = other.BaseUrl, Enabled = false };
-            store.Upsert(disabled);
-            Assert.Equal(initial.Sources[0].Id, store.Snapshot().DefaultSourceId);
+            var provider = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir,"keys")));
+            File.WriteAllText(Path.Combine(dir,"connections.protected"),"not a catalog");
+            var store=CreateStore(provider,new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["Storage:DataDirectory"]=dir }).Build());
+            Assert.Empty(store.Snapshot().Sources); Assert.Empty(store.Snapshot().Models);
+            var first=new SourceConnection {Name="First",BaseUrl="https://gitlab.example",Token="fixture"}; store.Upsert(first);
+            var other=new SourceConnection {Name="Other",Provider="GitHub",BaseUrl="https://api.github.com",Token="fixture"}; store.Upsert(other); store.SetDefaultSource(other.Id);
+            other.Enabled=false; store.Upsert(other); Assert.Equal(first.Id,store.Snapshot().DefaultSourceId);
         }
-        finally
-        {
-
-            Directory.Delete(dir, true);
-        }
+        finally { Directory.Delete(dir,true); }
     }
+
 }
 
 

@@ -18,7 +18,7 @@ public static class ReviewCommentFormatter
         b.AppendLine("- تست دستی UI: "+(run.Impact is null ? "نیازمند تعیین" : run.Impact.ManualTests.Any(t=>!string.IsNullOrWhiteSpace(t.UiPath)) ? "بله" : "سناریوی UI تأییدشده در دسترس نیست"));
         if(findings.Count>0) {
             b.AppendLine("\n## ایرادهای مهم");
-            foreach(var f in findings) b.AppendLine("\n"+Quote($"{f.Title} [{f.Severity}] — {f.File}:{f.Line}\n{f.Description}\nاثر: {f.Impact}\nاصلاح: {f.Suggestion}"));
+            foreach(var f in findings) b.AppendLine("\n"+Quote($"{f.Title} [{f.Severity}] — {f.File}{(f.Line==0 ? " (حذف؛ بدون خط جدید)" : $":{f.Line}")}\n{f.Description}\nاثر: {f.Impact}\nاصلاح: {f.Suggestion}"));
         }
         b.AppendLine("\n## تحلیل اثر");
         if(run.Impact is { } impact) {

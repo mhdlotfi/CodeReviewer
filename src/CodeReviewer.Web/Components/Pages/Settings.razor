@@ -16,7 +16,7 @@
 @if (!string.IsNullOrWhiteSpace(message)) { <div class="notice success">@message</div> }
 @if (!string.IsNullOrWhiteSpace(error)) { <div class="notice error">@error</div> }
 
-@if(Kind is null) { <div class="destination-grid"><a class="destination-card" href="/settings/sources"><span>01 / SOURCE CONTROL</span><h2>سورس کنترل</h2><p>مدیریت اتصال GitLab و GitHub</p><b>مشاهدهٔ اتصال‌ها ←</b></a><a class="destination-card" href="/settings/models"><span>02 / AI PROVIDERS</span><h2>مدل‌های هوش مصنوعی</h2><p>endpoint، کلید و مدل‌های قابل استفاده</p><b>مشاهدهٔ مدل‌ها ←</b></a></div> }
+@if(Kind is null) { <div class="destination-grid"><a class="destination-card" href="/settings/sources"><span>01 / SOURCE CONTROL</span><h2>سورس کنترل</h2><p>مدیریت اتصال GitLab و GitHub</p><b>مشاهدهٔ اتصال‌ها ←</b></a><a class="destination-card" href="/settings/models"><span>02 / AI PROVIDERS</span><h2>مدل‌های هوش مصنوعی</h2><p>endpoint، کلید و مدل‌های قابل استفاده</p><b>مشاهدهٔ مدل‌ها ←</b></a><a class="destination-card" href="/review-policy"><span>03 / REVIEW POLICY</span><h2>سیاست‌های موتور بازبینی</h2><p>تنظیمات تخصصی مدل، محدودیت‌ها و موتور تحلیل</p><b>مشاهده سیاست‌ها ←</b></a></div> }
 <fieldset class="connection-fieldset" disabled="@busy">
 <div class="connection-list">
 @if(Kind == "sources" && Editor is null) {
@@ -80,21 +80,32 @@
                 <label class="full">کلید API<input class="ltr-field" type="password" @bind="modelDraft.ApiKey" @bind:after="ResetModels" placeholder="@(editingModel ? "برای حفظ کلید قبلی خالی بگذارید" : "کلید را وارد کنید")" autocomplete="new-password" /></label>
             } else {
                 <div class="full notice">CodeReviewer با استاندارد ACP v1 روی stdio ارتباط می‌گیرد. credential و session را خود agent مدیریت می‌کند؛ ثبت این اتصال اجازهٔ اجرای فرمان زیر را می‌دهد.</div>
-                <label class="full">فرمان ACP<input class="ltr-field" @bind="modelDraft.AgentCommand" placeholder="مثلاً opencode یا مسیر کامل executable" /></label>
-                <label class="full">آرگومان‌ها به‌صورت JSON<input class="ltr-field" @bind="modelDraft.AgentArguments" placeholder='["acp"]' /></label>
+                <label class="full">فرمان ACP<input class="ltr-field" @bind="modelDraft.AgentCommand" @bind:after="ResetModels" placeholder="مثلاً opencode یا مسیر کامل executable" /></label>
+                <label class="full">آرگومان‌ها به‌صورت JSON<input class="ltr-field" @bind="modelDraft.AgentArguments" @bind:after="ResetModels" placeholder='["acp"]' /></label>
             }
             <div class="full model-discovery">
-                <div class="model-discovery-toolbar"><strong>شناسه مدل یا Deployment</strong><button class="button button-secondary" disabled="@(loadingModels || modelDraft.Provider == "AzureOpenAI" || IsAcp)" @onclick="LoadModels">@(loadingModels ? "در حال دریافت مدل‌ها…" : "↻ دریافت مدل‌ها از API")</button></div>
+                <div class="model-discovery-toolbar"><strong>شناسه مدل یا Deployment</strong><button class="button button-secondary" disabled="@(loadingModels || modelDraft.Provider == "AzureOpenAI")" @onclick="LoadModels">@(loadingModels ? "در حال دریافت مدل‌ها…" : IsAcp ? "↻ دریافت مدل‌ها از agent" : "↻ دریافت مدل‌ها از API")</button></div>
                 @if(modelDraft.Provider == "AzureOpenAI") { <p>نام Deployment در Azure را دستی وارد کنید.</p> }
                 else
                 {
-                    <label>انتخاب از مدل‌های سرویس<select class="ltr-field" @bind="modelDraft.Model" disabled="@(availableModels.Count == 0 || manualModel)"><option value="">مدل را انتخاب کنید</option>@if(!string.IsNullOrEmpty(modelDraft.Model) && !availableModels.Contains(modelDraft.Model)) { <option value="@modelDraft.Model">@modelDraft.Model (شناسهٔ فعلی)</option> }@foreach(var id in availableModels) { <option value="@id">@id</option> }</select></label>
+                    <label>@(IsAcp ? "انتخاب از مدل‌های agent" : "انتخاب از مدل‌های سرویس")<select class="ltr-field" @bind="modelDraft.Model" disabled="@(availableModels.Count == 0 || manualModel)"><option value="">مدل را انتخاب کنید</option>@if(!string.IsNullOrEmpty(modelDraft.Model) && !availableModels.Contains(modelDraft.Model)) { <option value="@modelDraft.Model">@modelDraft.Model (شناسهٔ فعلی)</option> }@foreach(var id in availableModels) { <option value="@id">@id</option> }</select></label>
                     <label class="check-field"><input type="checkbox" @bind="manualModel" /> ورود دستی شناسه</label>
                 }
-                @if(IsAcp) { <div class="notice">مدل را خود agent و حساب فعال آن انتخاب می‌کند. انتخاب مدل قابل مذاکره در نسخهٔ بعدی از session config خوانده خواهد شد.</div> }
+                @if(IsAcp) { <div class="notice">پیش از ذخیره، دکمهٔ «دریافت مدل‌ها از agent» را بزنید تا فرمان، نسخهٔ پروتکل، executable و login همان کاربر بررسی شود. اگر agent مدلی اعلام نکند، مدل پیش‌فرض حساب فعال استفاده می‌شود.</div> }
                 else if(manualModel || modelDraft.Provider == "AzureOpenAI") { <label>شناسهٔ دستی<input class="ltr-field" @bind="modelDraft.Model" placeholder="review-model" /></label> }
                 @if(discoveryMessage is not null) { <p role="status">@discoveryMessage</p> }
                 @if(discoveryError is not null) { <div class="notice error" role="alert">@discoveryError</div> }
+                @if(IsAcp && discoveryReport is { } report)
+                {
+                    <ul class="model-discovery-facts">
+                        <li><span>agent</span><strong>@(report.AgentName ?? "نامشخص")@(string.IsNullOrWhiteSpace(report.AgentVersion) ? "" : $" · {report.AgentVersion}")</strong></li>
+                        <li><span>پروتکل</span><strong>ACP v1</strong></li>
+                        @if(!string.IsNullOrWhiteSpace(report.Executable)) { <li><span>اجرا از</span><bdi dir="ltr">@report.Executable</bdi></li> }
+                        <li><span>مدل فعال حساب</span><bdi dir="ltr">@(report.CurrentModel ?? "اعلام نشد")</bdi></li>
+                        <li><span>انتخاب مدل در session</span><strong>@(report.SupportsModelSelection == true ? "پشتیبانی می‌شود" : "در اختیار agent است")</strong></li>
+                        @if(report.AuthMethods is { Count: > 0 }) { <li><span>روش ورود اعلام‌شده</span><strong>@string.Join("، ", report.AuthMethods)</strong></li> }
+                    </ul>
+                }
             </div>
             <label class="check-field"><input type="checkbox" @bind="modelDraft.SupportsJsonSchema" /> پشتیبانی از JSON Schema</label>
             <label class="check-field"><input type="checkbox" @bind="modelDraft.Enabled" /> فعال باشد</label>
@@ -138,23 +149,54 @@
     private bool busy;
     private bool loadingModels,manualModel;
     private IReadOnlyList<string> availableModels=[];
+    private ModelDiscoveryReport? discoveryReport;
     private string? discoveryMessage,discoveryError;
-    private void ResetModels() { availableModels=[]; discoveryMessage=null; discoveryError=null; }
+    private void ResetModels() { availableModels=[]; discoveryReport=null; discoveryMessage=null; discoveryError=null; }
     private bool IsAcp => modelDraft?.Provider == "AgentClientProtocol";
-    private void ProviderChanged() { ResetModels(); if(IsAcp) { manualModel=true; modelDraft!.Endpoint="acp+stdio://local"; if(string.IsNullOrWhiteSpace(modelDraft.Model)) modelDraft.Model=AcpAgentChatClient.DefaultModel; modelDraft.ApiKey=""; modelDraft.SupportsJsonSchema=false; } }
+    private void ProviderChanged()
+    {
+        ResetModels();
+        if (IsAcp)
+        {
+            manualModel = true;
+            modelDraft!.Endpoint = "acp+stdio://local";
+            modelDraft.Model = AcpAgentChatClient.DefaultModel;
+            modelDraft.ApiKey = "";
+            modelDraft.SupportsJsonSchema = false;
+        }
+        else
+        {
+            manualModel = false;
+            if (modelDraft!.Endpoint == "acp+stdio://local") modelDraft.Endpoint = "";
+            if (modelDraft.Model == AcpAgentChatClient.DefaultModel) modelDraft.Model = "";
+        }
+    }
     private async Task LoadModels()
     {
         if(modelDraft is null || loadingModels) return;
-        busy=true; loadingModels=true; discoveryMessage=null; discoveryError=null;
+        busy=true; loadingModels=true; discoveryMessage=null; discoveryError=null; discoveryReport=null;
         try {
-            availableModels=await Discovery.ListAsync(modelDraft,Store.Snapshot().Models.FirstOrDefault(x=>x.Id==modelDraft.Id));
+            var report=await Discovery.DiscoverAsync(modelDraft,Store.Snapshot().Models.FirstOrDefault(x=>x.Id==modelDraft.Id));
+            availableModels=report.Models;
+            discoveryReport=report;
             manualModel=availableModels.Count==0;
-            discoveryMessage=availableModels.Count==0 ? "سرویس هیچ مدلی برنگرداند؛ شناسه را دستی وارد کنید." : $"{availableModels.Count} مدل دریافت شد. مدل مناسب گفتگو و بازبینی را انتخاب کنید؛ قابلیت هر مدل باید با آزمایش اتصال بررسی شود.";
+            discoveryMessage=BuildDiscoveryMessage(report);
+            if(IsAcp && availableModels.Count>0 && !string.IsNullOrWhiteSpace(modelDraft.Model)
+                && modelDraft.Model!=AcpAgentChatClient.DefaultModel && !availableModels.Contains(modelDraft.Model))
+                discoveryMessage+=" مدل فعلی در فهرست agent نیست؛ در اجرا اعمال نمی‌شود و پیش‌فرض حساب استفاده خواهد شد.";
         }
         catch(ArgumentException ex) { discoveryError=ex.Message; manualModel=true; }
         catch(OperationCanceledException) { discoveryError="مهلت دریافت فهرست تمام شد؛ دوباره تلاش کنید."; }
         catch(HttpRequestException) { discoveryError="ارتباط با سرویس برقرار نشد؛ نشانی و دسترسی شبکه را بررسی کنید."; }
         finally { busy=false; loadingModels=false; }
+    }
+    private string BuildDiscoveryMessage(ModelDiscoveryReport report)
+    {
+        if (IsAcp)
+            return report.Models.Count==0
+                ? "agent هیچ مدلی اعلام نکرد؛ مدل پیش‌فرض حساب فعال استفاده می‌شود. برای انتخاب مدل، نسخه و آرگومان ACP و login همان کاربر را بررسی کنید."
+                : $"{report.Models.Count} مدل از agent دریافت شد؛ مدل موردنظر را انتخاب و ذخیره کنید. داده‌های آمادگی زیرساخت در پایین نمایش داده شده است.";
+        return report.Models.Count==0 ? "سرویس هیچ مدلی برنگرداند؛ شناسه را دستی وارد کنید." : $"{report.Models.Count} مدل دریافت شد. مدل مناسب گفتگو و بازبینی را انتخاب کنید؛ قابلیت هر مدل باید با آزمایش اتصال بررسی شود.";
     }
     private ConnectionCatalog catalog = new();
     private SourceConnection? sourceDraft;
@@ -182,7 +224,24 @@
     private void AskRemoveModel(Guid id) { ClearStatus(); pendingRemoval = ("model", id); }
     private void ConfirmRemoval() { if (pendingRemoval is null) return; if (pendingRemoval.Value.Kind == "source") Store.RemoveSource(pendingRemoval.Value.Id); else Store.RemoveModel(pendingRemoval.Value.Id); pendingRemoval = null; Reload(); Cancel(); message = "اتصال حذف شد."; }
     private async Task TestSource(Guid id) { ClearStatus(); busy = true; try { message = "اتصال برقرار است: " + await Sources.TestAsync(id); Database.RecordCheck(id, true, message); } catch (Exception ex) { error = "آزمایش اتصال ناموفق بود: " + SourceControlErrors.Describe(ex); Database.RecordCheck(id, false, error); } finally { busy = false; } }
-    private async Task TestModel(Guid id) { ClearStatus(); busy = true; try { var model = catalog.Models.Single(x => x.Id == id); message = await Reviewer.TestAsync(model); Database.RecordCheck(id, true, message); } catch (Exception ex) { error = $"آزمایش مدل ناموفق بود: {ex.GetType().Name}. نشانی، کلید و قابلیت JSON Schema را بررسی کنید."; Database.RecordCheck(id, false, error); } finally { busy = false; } }
+    private async Task TestModel(Guid id)
+    {
+        ClearStatus(); busy = true;
+        var model = catalog.Models.Single(x => x.Id == id);
+        try
+        {
+            message = await Reviewer.TestAsync(model);
+            Database.RecordCheck(id, true, message);
+        }
+        catch (Exception ex)
+        {
+            error = model.Provider == "AgentClientProtocol"
+                ? "آزمایش agent ناموفق بود: " + AcpErrors.Describe(ex)
+                : $"آزمایش مدل ناموفق بود: {ex.GetType().Name}. نشانی، کلید و قابلیت JSON Schema را بررسی کنید.";
+            Database.RecordCheck(id, false, error);
+        }
+        finally { busy = false; }
+    }
 }
 
 

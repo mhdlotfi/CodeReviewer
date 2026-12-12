@@ -241,7 +241,7 @@ public class AgenticCalibrationTests
         var caps=new ModelCapabilityStore(fixture.Configuration); var budgets=new ModelBudgetStore(fixture.Configuration);
         var runtime=new CalibratedModelRuntime(new(caps,catalog,factory),caps,budgets,db,catalog); var executor=new ReviewModelExecutor(db.CreateReviewStepStore(),factory,calibratedRuntime:runtime);
         var mr=new MergeRequestItem(Guid.NewGuid(),"synthetic",1,"synthetic","head","https://example.invalid","synthetic"); var run=db.StartReview(mr,"synthetic");
-        var profile=new ReviewProfile {EngineMode=ReviewEngineMode.Agentic};
+        var profile=new ReviewProfile();
         var output=await executor.ExecuteAsync(run,"head","fixture","Synthetic instruction","Synthetic diff",model,profile,_=>{},CancellationToken.None);
         Assert.Empty(output.Result.Findings); Assert.Equal(6,factory.RequestBodies.Count);
         var frozen=db.ReadSnapshot<ModelCapabilitySnapshot>(mr.ConnectionId,$"capability:{run}:{model.Id}")!; Assert.Equal(ProbeState.Ready,frozen.ProbeState);
@@ -284,35 +284,6 @@ public class AgenticCalibrationTests
         var invalid=capability with {Identity=capability.Identity with {Endpoint="https://example.invalid?key=secret-canary"}};
         Assert.Throws<ArgumentException>(invalid.Validate);
     }
-    [SqlServerFact]
-    public async Task ActualReviewAutomaticallySplitsForTwoEnvelopesAndSendsOnlyRequestsThatFit()
-    {
-        using var fixture=new AgenticSqlDatabase(); var db=fixture.CreateStore(); var catalog=new ConnectionCatalogStore(fixture.Protection,fixture.Configuration,db);
-        var sourceConnection=new SourceConnection {Name="synthetic",BaseUrl="https://source.invalid",Token="synthetic"}; catalog.Upsert(sourceConnection);
-        var small=Model(); small.Model="small"; var large=Model("https://other.invalid/v1"); large.Model="large";
-        catalog.Upsert(small); catalog.Upsert(large); small=catalog.Snapshot().Models.Single(m=>m.Id==small.Id); large=catalog.Snapshot().Models.Single(m=>m.Id==large.Id);
-        var caps=new ModelCapabilityStore(fixture.Configuration); caps.Save(Capability(small,8192,512)); caps.Save(Capability(large,24000,1024));
-        var factory=new ScriptedProviderFactory(); for(var i=0;i<40;i++) factory.Add(HttpStatusCode.OK,Reply("{\"Findings\":[]}",usage:true));
-        var runtime=new CalibratedModelRuntime(new(caps,catalog,factory),caps,new(fixture.Configuration),db,catalog);
-        var executor=new ReviewModelExecutor(db.CreateReviewStepStore(),factory,calibratedRuntime:runtime);
-        var mr=new MergeRequestItem(sourceConnection.Id,"synthetic",1,"synthetic","head","https://source.invalid/mr/1","synthetic");
-        var file=new ChangedFile("Fixture.cs","@@ -0,0 +1,300 @@\n"+string.Join('\n',Enumerable.Range(1,300).Select(i=>"+"+new string('a',45)+i+" = 1;")),false,false);
-        var provider=new SyntheticSource(mr,file);
-        var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["ReviewEngine:Agentic:Enabled"]="true" }).Build();
-        var service=new AiReviewService(catalog,new(catalog,[provider],db),db,factory,new ReviewEngineRouter(config,[]),modelExecutor:executor,calibratedRuntime:runtime);
-        var profile=new ReviewProfile {EngineMode=ReviewEngineMode.Agentic,Domains=[new(){Key="correctness",ModelId=small.Id},new(){Key="security",ModelId=large.Id}]};
-        await service.ReviewAsync(mr,small.Id,frozenProfile:profile);
-        var run=Assert.Single(db.History()); Assert.Equal("Completed",run.Status); Assert.Equal(0,provider.Writes);
-        Assert.True(factory.RequestBodies.Count>2); Assert.Equal(factory.RequestBodies.Count,fixture.Scalar("SELECT COUNT(*) FROM dbo.ModelReservations"));
-        foreach(var body in factory.RequestBodies)
-        {
-            using var json=JsonDocument.Parse(body); var root=json.RootElement; var schema=root.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetRawText();
-            var messages=root.GetProperty("messages").EnumerateArray().ToArray();
-            var count=ModelTokenAccounting.Count(new(messages[0].GetProperty("content").GetString()!,messages[1].GetProperty("content").GetString()!,Schema:schema));
-            var isSmall=root.GetProperty("model").GetString()=="small";
-            Assert.True(count<=(isSmall?8192:24000)); Assert.Equal(isSmall?512:1024,root.GetProperty("max_tokens").GetInt32());
-        }
-    }
     private sealed class SyntheticSource(MergeRequestItem request,ChangedFile file):ISourceControlProvider
     {
         public string Kind=>"GitLab"; public int Writes;
@@ -323,7 +294,7 @@ public class AgenticCalibrationTests
         public Task<string> PublishReviewAsync(SourceConnection c,ReviewRun run,CancellationToken ct){Writes++;return Task.FromResult(request.WebUrl);}
     }
     [SqlServerFact]
-    public async Task DisabledAgenticFlagKeepsLegacyWireAndDoesNotProbeOrReserve()
+    public async Task SingleReviewPathDoesNotProbeOrReserveDuringGroupedExecution()
     {
         using var fixture=new AgenticSqlDatabase(); var db=fixture.CreateStore(); var catalog=new ConnectionCatalogStore(fixture.Protection,fixture.Configuration,db);
         var sourceConnection=new SourceConnection {Name="synthetic",BaseUrl="https://source.invalid",Token="synthetic"}; catalog.Upsert(sourceConnection);
@@ -332,9 +303,9 @@ public class AgenticCalibrationTests
         var mr=new MergeRequestItem(sourceConnection.Id,"synthetic",1,"synthetic","head","https://source.invalid/mr/1","synthetic");
         var provider=new SyntheticSource(mr,new("Fixture.cs","@@ -0,0 +1 @@\n+var value = 1;",false,false));
         var executor=new ReviewModelExecutor(db.CreateReviewStepStore(),factory,calibratedRuntime:runtime);
-        var service=new AiReviewService(catalog,new(catalog,[provider],db),db,factory,modelExecutor:executor,calibratedRuntime:runtime);
-        await service.ReviewAsync(mr,model.Id,frozenProfile:new(){EngineMode=ReviewEngineMode.Agentic,Domains=[new(){Key="correctness"}]});
-        var run=Assert.Single(db.History()); Assert.Equal("Completed",run.Status); Assert.Equal(ReviewEngineMode.Agentic,run.Profile!.EngineMode);
+        var service=new AiReviewService(catalog,new(catalog,[provider],db),db,factory,modelExecutor:executor);
+        await service.ReviewAsync(mr,model.Id,frozenProfile:new(){Domains=[new(){Key="correctness"}]});
+        var run=Assert.Single(db.History()); Assert.Equal("Completed",run.Status); Assert.Equal("ContextAware",run.Origin);
         Assert.Single(factory.RequestBodies); Assert.Equal(0,fixture.Scalar("SELECT COUNT(*) FROM dbo.ModelCapabilitySnapshots"));
         Assert.Equal(0,fixture.Scalar("SELECT COUNT(*) FROM dbo.ModelReservations"));
         using var json=JsonDocument.Parse(factory.RequestBodies[0]); Assert.True(json.RootElement.TryGetProperty("max_completion_tokens",out _));

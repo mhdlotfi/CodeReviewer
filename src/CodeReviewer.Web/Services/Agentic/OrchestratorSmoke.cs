@@ -15,7 +15,7 @@ public static class OrchestratorSmoke
         {Console.WriteLine(JsonSerializer.Serialize(new{Diagnostic="OrchestratorLiveSynthetic",Passed=false,Reason="PlanningCapabilityUnavailable",ModelCalls=0}));Environment.ExitCode=2;return;}
         var policy=services.GetRequiredService<RepositoryPolicyResolver>().Resolve(user,new(original.MergeRequest.ConnectionId,original.MergeRequest.RepositoryId,original.MergeRequest.Sha),
             new(true,new HashSet<EvidenceSourceKind>{EvidenceSourceKind.HeadCode,EvidenceSourceKind.Test},[],20,12000));
-        var profile=new ReviewProfile{EngineMode=ReviewEngineMode.Agentic,MaxOutputTokens=1024,ModelRetryCount=0,ModelTimeoutSeconds=40,TimeoutSeconds=120};
+        var profile=new ReviewProfile{MaxOutputTokens=1024,ModelRetryCount=0,ModelTimeoutSeconds=40,TimeoutSeconds=120};
         var temporary=db.StartReview(original.MergeRequest with{Title="synthetic orchestration diagnostic"},model.Name,"Stage6PlannerDiagnostic",profile);
         var root=new ReviewLease(temporary,Guid.NewGuid(),1);var store=services.GetRequiredService<OrchestratorSchedulerStore>();
         using var connection=new SqlConnection(SqlConnections.ConnectionString(config));connection.Open();

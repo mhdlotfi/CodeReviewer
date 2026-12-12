@@ -21,7 +21,7 @@ public sealed class BusinessKnowledgeRetriever(BusinessRuleStore rules,ProjectCo
         }
         selected.AddRange(versions.Where(r=>r.Rule.Origin is BusinessRuleOrigin.HumanDecision or BusinessRuleOrigin.RepositoryDocument));
         if(versions.Any(r=>r.Rule.Origin is BusinessRuleOrigin.ProjectContext or BusinessRuleOrigin.ReviewProfile && !previewSources.Contains(r.Rule.SourceReference))) changed=true;
-        // Removed/changed legacy sources cannot retain a previous approval merely because an old version exists.
+        // Removed/changed historical sources cannot retain a previous approval merely because an old version exists.
         var result=BusinessKnowledge.Select(policy.Scope,path,context,selected);
         if(changed) result=result with {Coverage=CoverageState.Partial,Questions=result.Questions.Concat([new KnowledgeQuestion("RuleSourceChanged","","","منبع قاعده تغییر کرده است؛ معیار پذیرش جدید نیازمند تأیید مالک است.")]).ToArray()};
         policies.Revalidate(user,policy);return result;

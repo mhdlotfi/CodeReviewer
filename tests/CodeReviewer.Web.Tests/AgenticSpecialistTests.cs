@@ -128,7 +128,7 @@ public class AgenticSpecialistTests
             Small=catalog.Snapshot().Models.Single();
             if(twoModels)catalog.Upsert(new AiConnection{Name="large",Endpoint="https://large.invalid/v1",Model="large",ApiKey="fixture"});
             Large=twoModels?catalog.Snapshot().Models.Single(m=>m.Id!=Small.Id):Small;Allowed=[Small.Id,Large.Id];
-            Profile=new(){EngineMode=ReviewEngineMode.Agentic,MaxOutputTokens=1024,ModelRetryCount=0,ModelTimeoutSeconds=10,
+            Profile=new(){MaxOutputTokens=1024,ModelRetryCount=0,ModelTimeoutSeconds=10,
                 Domains=[new(){Key="correctness",ModelId=Large.Id},new(){Key="security",ModelId=Large.Id},new(){Key="business",ModelId=Large.Id}]};
             Access=new(Sql.Configuration);Access.SetGrant(User,source.Id,"repo",RepositoryAccessStore.Actor(User),true);var resolver=new RepositoryPolicyResolver(Access,catalog);
             Policy=resolver.Resolve(User,new(source.Id,"repo",Head),new(true,liveSandbox?new HashSet<EvidenceSourceKind>{EvidenceSourceKind.HeadCode,EvidenceSourceKind.Test,EvidenceSourceKind.BusinessRule,EvidenceSourceKind.ReviewMemory}:new HashSet<EvidenceSourceKind>{EvidenceSourceKind.HeadCode,EvidenceSourceKind.Test,EvidenceSourceKind.BusinessRule},[],20,16000));

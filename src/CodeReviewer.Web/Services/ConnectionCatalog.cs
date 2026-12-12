@@ -5,7 +5,7 @@ namespace CodeReviewer.Web.Services;
 
 public sealed class SourceConnection
 {
-    public string CredentialRevision { get; set; } = "legacy";
+    public string CredentialRevision { get; set; } = "initial";
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Provider { get; set; } = "GitLab";
@@ -16,7 +16,7 @@ public sealed class SourceConnection
 
 public sealed class AiConnection
 {
-    public string CredentialRevision { get; set; } = "legacy";
+    public string CredentialRevision { get; set; } = "initial";
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Provider { get; set; } = "OpenAICompatible";
@@ -40,25 +40,13 @@ public sealed class ConnectionCatalog
 public sealed class ConnectionCatalogStore
 {
     private readonly object gate = new();
-    private readonly IDataProtector protector;
-    private readonly string path;
     private readonly SqlDataStore database;
-    private ConnectionCatalog catalog;
 
     public ConnectionCatalogStore(IDataProtectionProvider protection, IConfiguration config, SqlDataStore database)
     {
         this.database = database;
-        protector = protection.CreateProtector("CodeReviewer.ConnectionCatalog.v2");
-        var dir = DataDirectory.Resolve(config);
-        Directory.CreateDirectory(dir);
-        path = Path.Combine(dir, "catalog.protected");
-        var saved = database.ReadCatalog();
-        if (database.CatalogInitialized()) { catalog = saved; return; }
-        if (File.Exists(path))
-            catalog = JsonSerializer.Deserialize<ConnectionCatalog>(protector.Unprotect(File.ReadAllText(path))) ?? new();
-        else
-            catalog = MigrateLegacy(protection, config, dir);
-        database.SaveCatalog(catalog);
+        // Connection data may only be imported using the explicit catalog transfer command.
+        if (!database.CatalogInitialized()) database.SaveCatalog(new ConnectionCatalog());
     }
 
     public ConnectionCatalog Snapshot()
@@ -95,9 +83,9 @@ public sealed class ConnectionCatalogStore
             if (input.AgentCommand.Length is 0 or > 2000) throw new ArgumentException("مسیر یا نام فرمان ACP الزامی است.");
             ValidateAgentArguments(input.AgentArguments);
             input.Endpoint = "acp+stdio://local";
-            // ACP model selection is agent-owned unless a negotiated session config is applied.
-            // Keep the catalog honest instead of pretending an arbitrary model id was selected.
-            input.Model = AcpAgentChatClient.DefaultModel;
+            // The agent owns credentials and the default model. A model picked from the agent's
+            // advertised list is stored so the next session can request it explicitly.
+            input.Model = string.IsNullOrWhiteSpace(input.Model) ? AcpAgentChatClient.DefaultModel : input.Model.Trim();
             input.ApiKey = "";
         }
         else Validate(input.Name, input.Endpoint, input.Provider is "OpenAICompatible" or "AzureOpenAI" or "Ollama");
@@ -166,7 +154,6 @@ public sealed class ConnectionCatalogStore
     private void Persist(ConnectionCatalog next)
     {
         database.SaveCatalog(next);
-        catalog = next;
     }
 
     private static void Validate(string name, string url, bool knownProvider)
@@ -187,35 +174,6 @@ public sealed class ConnectionCatalogStore
             return args;
         }
         catch(JsonException) { throw new ArgumentException("آرگومان‌های ACP باید آرایه JSON باشند؛ مانند [\"acp\"]."); }
-    }
-
-    private static ConnectionCatalog MigrateLegacy(IDataProtectionProvider protection, IConfiguration config, string dir)
-    {
-        var migrated = new ConnectionCatalog();
-        var legacyPath = Path.Combine(dir, "connections.protected");
-        string? legacyJson = null;
-        if (File.Exists(legacyPath))
-            legacyJson = protection.CreateProtector("CodeReviewer.ConnectionSettings.v1").Unprotect(File.ReadAllText(legacyPath));
-        using var doc = JsonDocument.Parse(legacyJson ?? "{}");
-        string Read(string field, string key) => doc.RootElement.TryGetProperty(field, out var p) ? p.GetString() ?? "" : config[key] ?? "";
-        var url = Read("GitLabUrl", "GitLab:BaseUrl");
-        var token = Read("GitLabToken", "GitLab:Token");
-        if (!string.IsNullOrWhiteSpace(url))
-        {
-            var source = new SourceConnection { Name = "GitLab اصلی", BaseUrl = url, Token = token, Enabled = !string.IsNullOrWhiteSpace(token) };
-            migrated.Sources.Add(source);
-            migrated.DefaultSourceId = source.Enabled ? source.Id : null;
-        }
-        var endpoint = Read("ModelEndpoint", "AI:Endpoint");
-        var model = Read("ModelName", "AI:Model");
-        var key = Read("ModelKey", "AI:ApiKey");
-        if (!string.IsNullOrWhiteSpace(endpoint) && !string.IsNullOrWhiteSpace(model))
-        {
-            var ai = new AiConnection { Name = "مدل اصلی", Endpoint = endpoint, Model = model, ApiKey = key };
-            migrated.Models.Add(ai);
-            migrated.DefaultModelId = ai.Id;
-        }
-        return migrated;
     }
 
     private static ConnectionCatalog Clone(ConnectionCatalog value) => JsonSerializer.Deserialize<ConnectionCatalog>(JsonSerializer.Serialize(value))!;

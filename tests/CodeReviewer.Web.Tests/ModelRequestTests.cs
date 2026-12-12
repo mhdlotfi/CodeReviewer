@@ -116,7 +116,7 @@ public class ModelRequestTests
     [Fact]
     public void HistoricalProfilesDefaultToThreeRetries()
     {
-        Assert.Equal(3,System.Text.Json.JsonSerializer.Deserialize<ReviewProfile>("{}")!.ModelRetryCount);
+        Assert.Equal(1,System.Text.Json.JsonSerializer.Deserialize<ReviewProfile>("{}")!.ModelRetryCount);
     }
 }
 

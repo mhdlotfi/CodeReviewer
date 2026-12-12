@@ -28,7 +28,7 @@ else {
     private bool busy;
     protected override async Task OnParametersSetAsync() {
         run=Database.History(id:RunId).FirstOrDefault();
-        if(run?.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic)
+        if(run is not null && run.Origin is not ("ContextAware" or "ConnectedModel"))
             try{Contexts.Read((await Authentication.GetAuthenticationStateAsync()).User,RunId);}
             catch(UnauthorizedAccessException){run=null;message="مجوز مشاهدهٔ این بازبینی تغییر کرده است.";return;}
         if(run is not null && Database.ReadSnapshot<System.Text.Json.JsonElement>(run.MergeRequest.ConnectionId,$"publication:{RunId}") is var saved && saved.ValueKind==System.Text.Json.JsonValueKind.Object) {

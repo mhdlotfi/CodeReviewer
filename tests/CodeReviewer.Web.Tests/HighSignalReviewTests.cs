@@ -39,7 +39,7 @@ public class HighSignalReviewTests
         Assert.Single(ReviewScope.Route(File(),profile));
         Assert.NotNull(ReviewScope.SkipReason(File("docs/spec.md"),profile));
         profile.ReviewDocumentation=true; Assert.Null(ReviewScope.SkipReason(File("docs/spec.md"),profile));
-        Assert.NotNull(ReviewScope.SkipReason(new("a.cs","@@ -1 +1 @@\n-  Foo();\n+Foo();",false,false),profile));
+        Assert.Null(ReviewScope.SkipReason(new("a.cs","@@ -1 +1 @@\n-  Foo();\n+Foo();",false,false),profile));
         Assert.Null(ReviewScope.SkipReason(new("a.cs","@@ -1 +1 @@\n-var s=\"a b\";\n+var s=\"ab\";",false,false),profile));
         Assert.Null(ReviewScope.SkipReason(new("a.py","@@ -1 +1 @@\n-  foo()\n+foo()",false,false),profile));
     }

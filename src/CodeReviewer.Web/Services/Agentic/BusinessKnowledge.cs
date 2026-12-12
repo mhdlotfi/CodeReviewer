@@ -65,5 +65,5 @@ public static class BusinessKnowledge
     }
     public static IReadOnlyList<BusinessRuleVersion> Preview(RepositoryScope scope,ProjectContext context,ReviewProfile profile)
         =>Import(context,profile).Select(r=>new BusinessRuleVersion(ImportedId(scope,r.SourceReference+":"+Hash(r)),1,scope.ConnectionId,scope.RepositoryId,r,
-            BusinessRuleAuthority.Hypothesis,"LegacyImportUnknownAuthority",DateTimeOffset.UnixEpoch,Hash(r))).ToArray();
+            BusinessRuleAuthority.Hypothesis,"ImportedUnknownAuthority",DateTimeOffset.UnixEpoch,Hash(r))).ToArray();
 }

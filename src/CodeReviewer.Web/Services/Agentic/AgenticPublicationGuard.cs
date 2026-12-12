@@ -10,8 +10,7 @@ public sealed class AgenticPublicationGuard(SqlDataStore database,AgenticRunCont
     {
         var run=database.History(id:supplied.Id).Single();
         EnsureProductionOrigin(run.Origin);
-        if(run.Profile?.EngineMode!=ReviewEngineMode.Agentic)return run;
-        if(database.ReadSnapshot<ReviewEngineSelection>(run.MergeRequest.ConnectionId,$"engine:{run.Id}")?.Selected==ReviewEngineMode.Legacy)return run;
+        if(run.Origin is "ContextAware" or "ConnectedModel") return run;
         var user=ReviewActorContext.Current ?? throw new UnauthorizedAccessException("هویت انتشار لازم است.");
         var context=contexts.Read(user,run.Id) ?? throw new UnauthorizedAccessException("اختیار frozen انتشار ثبت نشده است.");
         if(!context.PublishAllowed)throw new UnauthorizedAccessException("انتشار هنگام آغاز این بازبینی فعال نشده بود.");

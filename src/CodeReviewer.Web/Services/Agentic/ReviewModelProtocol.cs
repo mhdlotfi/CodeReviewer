@@ -4,7 +4,7 @@ using Microsoft.Extensions.AI;
 
 namespace CodeReviewer.Web.Services.Agentic;
 
-public sealed class PlannerProtocolUnavailableException():Exception("مدل planner پروتکل قابل استفاده ندارد؛ مسیر Legacy لازم است.");
+public sealed class PlannerProtocolUnavailableException():Exception("مدل planner پروتکل قابل استفاده ندارد.");
 
 // SDK فقط function call را دریافت می‌کند؛ اجرای callback خودکار فعال نمی‌شود.
 // payload داده است و پس از validation توسط میزبان به scheduler/gateway می‌رود.

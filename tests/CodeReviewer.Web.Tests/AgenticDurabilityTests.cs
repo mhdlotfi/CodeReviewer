@@ -37,10 +37,37 @@ public class AgenticDurabilityTests
     }
 
     [SqlServerFact]
+    public async Task GroupedTimeoutSplitsAndRetainsCoverageOnResume()
+    {
+        using var fixture=new AgenticSqlDatabase(); var database=fixture.CreateStore(); var provider=new ScriptedProviderFactory();
+        provider.Add(HttpStatusCode.RequestTimeout,"{}"); provider.Add(HttpStatusCode.OK,Success); provider.Add(HttpStatusCode.OK,Success);
+        var setup=Review(fixture,database,provider,LargeFile()); Guid run=default;
+        var profile=new ReviewProfile {ConcurrentFiles=1,ModelRetryCount=0};
+        await setup.Service.ReviewAsync(setup.Request,setup.Model.Id,frozenProfile:profile,onStarted:id=>{run=id;return Task.CompletedTask;});
+        var report=database.History(id:run).Single();
+        Assert.Equal("Completed",report.Status); Assert.Equal(3,provider.RequestBodies.Count);
+        Assert.Equal(2,Assert.Single(report.Coverage!).CompletedParts);
+        fixture.Execute("UPDATE dbo.ReviewRuns SET Status='Running',FinishedUtc=NULL WHERE Id=@run",("@run",run));
+        await setup.Service.ReviewAsync(setup.Request,setup.Model.Id,frozenProfile:profile,existingRunId:run);
+        Assert.Equal(3,provider.RequestBodies.Count);
+        Assert.Equal("Completed",database.History(id:run).Single().Status);
+    }
+
+    [SqlServerFact]
+    public async Task GroupedTruncatedPatchCannotBeMarkedComplete()
+    {
+        using var fixture=new AgenticSqlDatabase(); var database=fixture.CreateStore(); var provider=new ScriptedProviderFactory();
+        var setup=Review(fixture,database,provider,new("Fixture.cs","@@ -0,0 +1,5 @@\n+int x=1;",false,false)); Guid run=default;
+        await setup.Service.ReviewAsync(setup.Request,setup.Model.Id,frozenProfile:new(),onStarted:id=>{run=id;return Task.CompletedTask;});
+        var report=database.History(id:run).Single();
+        Assert.Equal("Incomplete",report.Status); Assert.Empty(provider.RequestBodies); Assert.True(Assert.Single(report.Coverage!).Truncated);
+    }
+
+    [SqlServerFact]
     public async Task OneFailedPartDoesNotPreventOtherPartsAndDomainFromCompleting()
     {
         using var fixture=new AgenticSqlDatabase(); var database=fixture.CreateStore(); var provider=new ScriptedProviderFactory(); var file=LargeFile();
-        var count=DiffChunker.Split(file.Diff,1000).Count; provider.Add(HttpStatusCode.Unauthorized,"{}");
+        var count=DiffChunker.SplitForReview(file.Diff,1000).Count; provider.Add(HttpStatusCode.Unauthorized,"{}");
         for(var i=1;i<count;i++) provider.Add(HttpStatusCode.OK,Success);
         var setup=Review(fixture,database,provider,file); var profile=new ReviewProfile{MaxDiffCharacters=1000,ConcurrentFiles=1,ModelRetryCount=0};
         Guid run=default;
@@ -166,6 +193,23 @@ public class AgenticDurabilityTests
             Assert.Throws<ReviewLeaseLostException>(()=>database.FinishReview(run,"Completed",0,[]));
         }
         contender.Finish(run,true); Assert.Equal(run,contender.Claim()!.RunId);
+    }
+
+    [SqlServerFact]
+    public void AcpConnectionKeepsSelectedModelAndFallsBackToAccountDefault()
+    {
+        using var fixture=new AgenticSqlDatabase(); var database=fixture.CreateStore();
+        var catalog=new ConnectionCatalogStore(fixture.Protection,fixture.Configuration,database);
+
+        var selected=new AiConnection{Name="acp",Provider="AgentClientProtocol",Endpoint="acp+stdio://local",
+            Model="opencode-go/deepseek-v4-pro",AgentCommand="opencode",AgentArguments="[\"acp\"]"};
+        catalog.Upsert(selected);
+        Assert.Equal("opencode-go/deepseek-v4-pro",catalog.Snapshot().Models.Single(x=>x.Id==selected.Id).Model);
+
+        var blank=new AiConnection{Name="acp-default",Provider="AgentClientProtocol",Model="",
+            AgentCommand="opencode",AgentArguments="[\"acp\"]"};
+        catalog.Upsert(blank);
+        Assert.Equal(AcpAgentChatClient.DefaultModel,catalog.Snapshot().Models.Single(x=>x.Id==blank.Id).Model);
     }
 
     [SqlServerFact]

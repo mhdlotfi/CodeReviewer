@@ -49,7 +49,6 @@ internal static class ContractGuard
     public static void Enum<T>(T value) where T : struct, Enum => Require(System.Enum.IsDefined(value), "مقدار قرارداد شناخته‌شده نیست.");
 }
 
-public enum ReviewEngineMode { Legacy, Agentic }
 public enum AgentRole { ContextScout, DomainReviewer, FindingVerifier, RepairAgent, Orchestrator }
 public enum AgentTaskState { Pending, Ready, Running, Succeeded, RetryPending, Failed, Cancelled, BudgetExceeded, Unsupported }
 public enum AgentActionKind { CreateTask, RequestEvidence, RequestVerification, RequestRepair, Complete, NeedKnowledge }

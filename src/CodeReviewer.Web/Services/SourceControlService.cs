@@ -6,7 +6,13 @@ namespace CodeReviewer.Web.Services;
 public sealed record RepositoryItem(string Id, string Name, string Path, string WebUrl);
 public sealed record MergeRequestItem(Guid ConnectionId, string RepositoryId, int Number, string Title, string Sha, string WebUrl, string Author,
     string Description = "", string SourceBranch = "", string TargetBranch = "", string State = "");
-public sealed record ChangedFile(string Path, string Diff, bool Generated, bool TooLarge);
+public sealed record ChangedFile(string Path, string Diff, bool Generated, bool TooLarge)
+{
+    public string? OldPath {get;init;}
+    public bool Deleted {get;init;}
+    public bool Renamed {get;init;}
+    public bool Collapsed {get;init;}
+}
 
 public interface ISourceControlProvider
 {
@@ -33,7 +39,7 @@ public sealed partial class SourceControlService(ConnectionCatalogStore store, I
     {
         Agentic.AgenticPublicationGuard.EnsureProductionOrigin(run.Origin);
         if(publicationGuard is not null)run=await publicationGuard.ValidateAsync(run,ct);
-        else if(run.Profile?.EngineMode==Agentic.ReviewEngineMode.Agentic)throw new UnauthorizedAccessException("کنترل انتشار Agentic در دسترس نیست.");
+        else if(run.Origin is not ("ContextAware" or "ConnectedModel"))throw new UnauthorizedAccessException("کنترل انتشار Agentic در دسترس نیست.");
         var (connection, provider) = Resolve(run.MergeRequest.ConnectionId);
         return await provider.PublishReviewAsync(connection, run, ct);
     }
@@ -125,7 +131,13 @@ public sealed partial class GitLabProvider(IHttpClientFactory clients) : ISource
             var batch = json.RootElement.EnumerateArray().Select(d => new ChangedFile(
                 d.GetProperty("new_path").GetString() ?? "", d.GetProperty("diff").GetString() ?? "",
                 d.TryGetProperty("generated_file", out var generated) && generated.ValueKind == JsonValueKind.True,
-                d.TryGetProperty("too_large", out var large) && large.ValueKind == JsonValueKind.True)).ToArray();
+                (d.TryGetProperty("too_large", out var large) && large.ValueKind == JsonValueKind.True) ||
+                (d.TryGetProperty("collapsed",out var collapsed) && collapsed.ValueKind==JsonValueKind.True)) {
+                    OldPath=d.TryGetProperty("old_path",out var oldPath)?oldPath.GetString():null,
+                    Deleted=d.TryGetProperty("deleted_file",out var deleted) && deleted.ValueKind==JsonValueKind.True,
+                    Renamed=d.TryGetProperty("renamed_file",out var renamed) && renamed.ValueKind==JsonValueKind.True,
+                    Collapsed=d.TryGetProperty("collapsed",out var collapsedFlag) && collapsedFlag.ValueKind==JsonValueKind.True
+                }).ToArray();
             files.AddRange(batch);
             if (batch.Length < 100) break;
         }
@@ -191,7 +203,11 @@ public sealed partial class GitHubProvider(IHttpClientFactory clients) : ISource
             var batch = json.RootElement.EnumerateArray().Select(f => new ChangedFile(
                 f.GetProperty("filename").GetString() ?? "",
                 f.TryGetProperty("patch", out var patch) ? patch.GetString() ?? "" : "",
-                false, !f.TryGetProperty("patch", out _))).ToArray();
+                false, !f.TryGetProperty("patch", out _)) {
+                    OldPath=f.TryGetProperty("previous_filename",out var previous)?previous.GetString():null,
+                    Deleted=f.TryGetProperty("status",out var status) && status.GetString()=="removed",
+                    Renamed=f.TryGetProperty("status",out var renameStatus) && renameStatus.GetString()=="renamed"
+                }).ToArray();
             files.AddRange(batch);
             if (batch.Length < 100) break;
         }

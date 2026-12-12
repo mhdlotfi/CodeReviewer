@@ -10,7 +10,7 @@ CodeReviewer برای agentهای محلی از **Agent Client Protocol v1** ا�
 | Codex از طریق adapter رسمی ACP | `npx` | `["-y","@agentclientprotocol/codex-acp"]` |
 | agent دیگر | نام یا مسیر executable | آرایه آرگومان‌های ACP همان agent |
 
-در نسخه فعلی، مدل را خود agent و حساب فعال آن انتخاب می‌کند و CodeReviewer مقدار داخلی `account-default` را ثبت می‌کند. فهرست عمومی agentها و شیوه توزیع آن‌ها در [ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) منتشر می‌شود؛ نسخه فعلی CodeReviewer نصب registry را خودکار نمی‌کند و فرمان را دستی می‌گیرد.
+CodeReviewer هنگام ساخت session، گزینه‌های config که agent اعلام می‌کند (مثل `model`) را می‌خواند و اگر agent فهرست مدل بدهد، همان فهرست در تنظیمات قابل انتخاب است. مدل انتخابی در session با `session/set_config_option` اعمال می‌شود. اگر agent هیچ مدلی اعلام نکند، مقدار داخلی `account-default` ذخیره می‌شود و تصمیم مدل به حساب فعال خود agent واگذار می‌ماند. فهرست عمومی agentها و شیوه توزیع آن‌ها در [ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) منتشر می‌شود؛ نسخه فعلی CodeReviewer نصب registry را خودکار نمی‌کند و فرمان را دستی می‌گیرد.
 
 ## قرارداد ارتباط
 
@@ -27,8 +27,11 @@ CodeReviewer قابلیت file-system یا terminal را به agent اعلام �
 
 ## پیش‌نیازها و عیب‌یابی
 
-- فرمان باید در `PATH` همان processای باشد که CodeReviewer را اجرا می‌کند، یا مسیر مطلق executable داده شود.
+- فرمان باید در `PATH` همان processای باشد که CodeReviewer را اجرا می‌کند، یا مسیر مطلق executable داده شود. در ویندوز shimهای npm ترجیحاً با `.cmd` یا مسیر کامل `.exe` ثبت شوند؛ shim `.ps1` هنگام redirect شدن stdin منتظر بسته‌شدن pipe می‌ماند و پاسخ نمی‌دهد.
 - login باید برای همان کاربر سیستم انجام شده باشد؛ login حساب دسکتاپ در IIS Application Pool یا Windows Service با هویت دیگر قابل استفاده نیست.
 - آرگومان‌ها باید یک آرایه JSON باشند، نه command line آزاد؛ برای مثال `["acp"]`.
+- دکمه «دریافت مدل‌ها از agent» پیش از ذخیره، `initialize` و `session/new` را واقعی اجرا می‌کند و قرارداد ACP، executable نهایی، نسخهٔ agent، مدل فعال حساب، روش‌های login اعلام‌شده و پشتیبانی از انتخاب مدل را نمایش می‌دهد. همین داده‌ها مبنای آماده‌سازی زیرساخت هستند.
 - دکمه «آزمایش مدل ذخیره‌شده» یک turn واقعی ACP می‌فرستد و ممکن است از سهمیه حساب استفاده کند.
 - خطای `Authentication` معمولاً از `session/new` با کد استاندارد `-32000` می‌آید؛ login را در خود agent کامل کنید.
+- اگر agent پیش از پاسخ بسته شود، کد خروج و راهنمای بررسی آرگومان/login نمایش داده می‌شود ولی محتوای stdout/stderr آن در پیام خطا تکرار نمی‌شود.
+- اگر agent روی stdout دادهٔ غیر-JSON بنویسد (banner یا لاگ)، ACP نقض می‌شود؛ خروجی تشخیصی ابزار باید به stderr برود.

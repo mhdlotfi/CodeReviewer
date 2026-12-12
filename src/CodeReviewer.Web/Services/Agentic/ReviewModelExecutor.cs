@@ -1,6 +1,7 @@
 using System.ClientModel;
 using System.Globalization;
 using System.Text.Json;
+using CodeReviewer.Web.Services;
 using Microsoft.Extensions.AI;
 
 namespace CodeReviewer.Web.Services.Agentic;
@@ -22,6 +23,7 @@ public static class ModelFailureClassifier
     {
         if(error is ModelRequestFailure known) return known;
         if(error is ModelRepackRequiredException repack) return new(repack.Kind);
+        if(error is AcpProcessExitException or AcpTimeoutException) return new(ModelErrorKind.ProviderTransient);
         var status=error is ClientResultException sdk ? sdk.Status : error is HttpRequestException http && http.StatusCode.HasValue ? (int)http.StatusCode : 0;
         TimeSpan? retryAfter=null; string? code=null;
         if(error is ClientResultException client)
@@ -111,6 +113,7 @@ public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory
         var saved=steps.Read(lease.StepId);
         if(saved is not null) { ct.ThrowIfCancellationRequested(); log("پاسخ ذخیره‌شده بازیابی شد؛ ارسال دوباره انجام نشد."); return saved; }
         var errors=steps.Errors(lease.StepId).ToList();
+        var grouped=key.StartsWith("grouped-v1:",StringComparison.Ordinal);
         void RejectPrevious(ModelErrorKind kind)
         {
             steps.Failed(lease,Guid.Empty,kind,true);
@@ -120,6 +123,8 @@ public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory
         if(errors.LastOrDefault(e=>e is ModelErrorKind.InputTooLarge or ModelErrorKind.TruncatedOutput) is var repackError
             && repackError is ModelErrorKind.InputTooLarge or ModelErrorKind.TruncatedOutput)
         { RejectPrevious(repackError); throw new ModelRepackRequiredException(repackError,lease.TaskId); }
+        if(grouped && errors.LastOrDefault()==ModelErrorKind.AttemptTimeout && transientErrors>profile.ModelRetryCount)
+        { RejectPrevious(ModelErrorKind.AttemptTimeout); throw new ModelRepackRequiredException(ModelErrorKind.AttemptTimeout,lease.TaskId); }
         if(errors.Count(e=>e==ModelErrorKind.InvalidSchema)>1 && verifiedFallback is null)
         { RejectPrevious(ModelErrorKind.InvalidSchema); throw new ModelRequestFailure(ModelErrorKind.InvalidSchema); }
         if(repairUsed) prompt+="\nReturn a complete JSON object only. Correct schema syntax; do not add prose or reasoning.";
@@ -140,7 +145,7 @@ public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory
             {
                 var format=ChatResponseFormat.ForJsonSchema<FocusedReviewOutput>(Json);
                 var system=instructions+"\nReturn JSON matching this schema: "+format.Schema.ToString();
-                if(!disableCalibration && profile.EngineMode==ReviewEngineMode.Agentic && calibratedRuntime is not null)
+                if(!disableCalibration && calibratedRuntime is not null)
                     calibrated=await calibratedRuntime.PrepareAsync(run,lease.TaskId,current,
                         new(system,prompt,Schema:format.Schema.ToString() ?? ""),profile,ct);
                 attempt=steps.StartAttempt(lease,calibrated?.Budget.ReservedTokens ?? profile.MaxOutputTokens,current.Id);
@@ -187,14 +192,14 @@ public sealed class ReviewModelExecutor(ReviewStepStore steps,IHttpClientFactory
             {
                 var failure=ModelFailureClassifier.From(ex,clock.GetUtcNow());
                 calibratedRuntime?.ObserveFailure(current,failure.Kind);
-                if(failure.Kind is ModelErrorKind.UnsupportedCapability or ModelErrorKind.InputTooLarge && !disableCalibration && calibratedRuntime is not null && profile.EngineMode==ReviewEngineMode.Agentic)
+                if(failure.Kind is ModelErrorKind.UnsupportedCapability or ModelErrorKind.InputTooLarge && !disableCalibration && calibratedRuntime is not null)
                     calibratedRuntime.Invalidate(current);
                 log($"خطای درخواست مدل؛ تلاش {request+1}/{profile.ModelRetryCount+1}؛ مدل {current.Model}: {failure.Kind}؛ {ModelRequest.Describe(ex)}");
                 var recovery=ModelReviewRecoveryPolicy.Decide(failure.Kind,transientErrors,profile.ModelRetryCount,repairUsed,verifiedFallback is not null,fallbackUsed);
                 var transient=recovery.Action==ReviewRecoveryAction.Retry;if(transient)transientErrors++;
                 var repair=recovery.Action==ReviewRecoveryAction.RepairSchema;
                 var fallback=recovery.Action==ReviewRecoveryAction.UseFallback;
-                var repack=recovery.Action==ReviewRecoveryAction.Repack;
+                var repack=recovery.Action==ReviewRecoveryAction.Repack || grouped && failure.Kind==ModelErrorKind.AttemptTimeout && recovery.Action==ReviewRecoveryAction.Stop;
                 steps.Failed(lease,attempt,failure.Kind,!transient && !repair && !fallback);
                 if(repack) throw new ModelRepackRequiredException(failure.Kind,lease.TaskId);
                 if(repair) { repairUsed=true; prompt+="\nReturn a complete JSON object only. Correct schema syntax; no markdown or prose."; log("اصلاح محدود ساختار پاسخ؛ متن پاسخ نامعتبر دوباره ارسال نمی‌شود."); continue; }

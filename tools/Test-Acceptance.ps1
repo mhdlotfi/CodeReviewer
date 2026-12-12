@@ -14,7 +14,7 @@ try {
     [xml]$taskReport=Get-Content -Raw -LiteralPath (Join-Path $ResultsDirectory 'acceptance.trx')
     $taskOutcomes=@($taskReport.TestRun.Results.UnitTestResult)
     if($taskOutcomes.Count -eq 0 -or @($taskOutcomes | Where-Object outcome -ne 'Passed').Count -gt 0){throw 'آزمون اجرا نشده، Skip شده یا شکست خورده است.'}
-    $taskRequired=@('AgenticFoundationSqlTests','AgenticDurabilityTests','AgenticCalibration','AgenticRepositoryPolicy','AgenticSpecialist','AgenticRepairArtifact','AgenticSandbox','AgenticEvaluation','AgenticAdaptiveTuning','AgenticProductionFlow','AgenticReportComponent','AgenticRetention','AgenticStartHttp','AgenticRollout','AgenticTelemetry','PublicationTests')
+    $taskRequired=@('AgenticFoundationSqlTests','AgenticDurabilityTests','AgenticCalibration','AgenticRepositoryPolicy','AgenticSpecialist','AgenticRepairArtifact','AgenticSandbox','AgenticEvaluation','AgenticAdaptiveTuning','CleanDatabaseTests','GroupedReviewTests','ReviewProfilePolicyTests','AgenticReportComponent','AgenticRetention','AgenticStartHttp','AgenticTelemetry','PublicationTests')
     $taskDefinitions=@($taskReport.TestRun.TestDefinitions.UnitTest)
     foreach($taskFixture in $taskRequired){
         $taskMatches=@($taskDefinitions | Where-Object { $_.TestMethod.className -like ('*'+$taskFixture+'*') })

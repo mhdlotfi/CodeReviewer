@@ -107,7 +107,7 @@ public sealed class SqlDataStore
             command.CommandText="INSERT dbo.ReviewProfiles (Id,Settings) SELECT @id,@settings WHERE NOT EXISTS(SELECT 1 FROM dbo.ReviewProfiles WHERE Id=@id)";
             Add(command,"@id",profile.Id); Add(command,"@settings",JsonSerializer.Serialize(profile)); command.ExecuteNonQuery();
         }
-        SqlSchemaMigrations.Apply(connection, AgenticSchema.Foundation, AgenticSchema.Durability, AgenticSchema.Calibration, AgenticSchema.RepositoryAccess, AgenticSchema.RepositoryEvidence, AgenticSchema.BusinessKnowledge,ReviewMemorySchema.Migration,FindingJudgmentSchema.Migration,AgenticSchema.Orchestration,AgenticSchema.ModelProtocol,RepairSchema.Migration,SandboxValidationSchema.Migration,RepairSchema.CorrectionBudget,EvaluationSchema.Migration,EvaluationSchema.ItemVersions,AdaptiveTuningSchema.Migration,RepositoryRetentionSchema.Migration,RepositoryReviewDefaultsSchema.Migration,NativeReviewPipelineSchema.Migration,NativeReviewPipelineSchema.Budgets);
+        SqlSchemaMigrations.Apply(connection, AgenticSchema.Foundation, AgenticSchema.Durability, AgenticSchema.Calibration, AgenticSchema.RepositoryAccess, AgenticSchema.RepositoryEvidence, AgenticSchema.BusinessKnowledge,ReviewMemorySchema.Migration,FindingJudgmentSchema.Migration,AgenticSchema.Orchestration,AgenticSchema.ModelProtocol,RepairSchema.Migration,SandboxValidationSchema.Migration,RepairSchema.CorrectionBudget,EvaluationSchema.Migration,EvaluationSchema.ItemVersions,AdaptiveTuningSchema.Migration,RepositoryRetentionSchema.Migration,NativeReviewPipelineSchema.Migration,NativeReviewPipelineSchema.Budgets);
         SqlSchemaMigrations.Apply(connection,InvestigationSafety.Migration);
         FindingIdentity.Backfill(connection,protection);
         CaptureMissingAssessments(connection);
@@ -159,7 +159,7 @@ public sealed class SqlDataStore
         using var command = connection.CreateCommand(); command.Transaction = transaction;
         command.CommandText = "DELETE dbo.Connections"; command.ExecuteNonQuery();
         void Insert(Guid id, string kind, string name, string provider, string endpoint, string model, bool enabled, bool schema,
-            string secret, string revision="legacy", string agentCommand="", string agentArguments="[]")
+            string secret, string revision="initial", string agentCommand="", string agentArguments="[]")
         {
             command.Parameters.Clear();
             command.CommandText = "INSERT dbo.Connections (Id,Kind,Name,Provider,Endpoint,Model,Enabled,SupportsJsonSchema,ProtectedSecret,CredentialRevision,AgentCommand,AgentArguments) VALUES (@id,@kind,@name,@provider,@endpoint,@model,@enabled,@schema,@secret,@revision,@agentCommand,@agentArguments)";
@@ -366,17 +366,8 @@ public sealed class SqlDataStore
         using var connection=Open(); using var command=connection.CreateCommand(); command.CommandText="SELECT Settings FROM dbo.ReviewProfiles";
         using var reader=command.ExecuteReader(); var result=new List<ReviewProfile>();
         while(reader.Read()) result.Add(JsonSerializer.Deserialize<ReviewProfile>(reader.GetString(0))!);
-        return result.OrderBy(x=>x.MaxFiles).ThenBy(x=>x.Name).ToArray();
+        return result.OrderBy(x=>ReviewProfilePolicy.Order(x.Id)).ThenBy(x=>x.Name).ToArray();
     }
-    public void UpgradeOperationalProfiles()
-    {
-        using var connection=Open();
-        SqlSchemaMigrations.Apply(connection, new SqlSchemaMigration("operational-profiles-v1", """
-            DELETE dbo.ReviewProfiles WHERE JSON_VALUE(Settings,'$.Name')=N'عیب‌یابی یک فایل';
-            UPDATE dbo.ReviewProfiles SET Settings=JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(Settings,'$.MaxFiles',0),'$.TimeoutSeconds',7200),'$.ModelTimeoutSeconds',120);
-            """));
-    }
-
     public void SaveProfile(ReviewProfile profile)
     {
         profile.Validate();

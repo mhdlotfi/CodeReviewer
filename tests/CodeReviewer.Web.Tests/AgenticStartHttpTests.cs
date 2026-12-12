@@ -22,13 +22,13 @@ public class AgenticStartHttpTests
         public Task<string> TestAsync(SourceConnection c,CancellationToken ct)=>throw new NotSupportedException();
     }
     [SqlServerFact]
-    public async Task RegisteredConnectionStartsAgenticOverHttpWithNoModelSizingFieldsAndRequiresCsrfAndGrant()
+    public async Task RegisteredConnectionStartsReviewOverHttpAndRequiresCsrfAndCurrentSha()
     {
         using var f=new AgenticRepairArtifactTests.Fixture();var catalog=new ConnectionCatalogStore(f.Sql.Protection,f.Sql.Configuration,f.Db);
         var model=new AiConnection{Name="synthetic",Endpoint="https://model.invalid",Model="synthetic",ApiKey="fixture"};catalog.Upsert(model);
-        var profile=new ReviewProfile{EngineMode=ReviewEngineMode.Agentic};f.Db.SaveProfile(profile);
+        var profile=ReviewProfilePolicy.Create();f.Db.SaveProfile(profile);
         var queue=new ReviewJobQueue(f.Sql.Configuration,f.Db,catalog,new(f.Sql.Protection));
-        var start=new ReviewStartService(catalog,f.Db,new(catalog,[new Source()],f.Db),queue,f.Access);
+        var start=new ReviewStartService(catalog,f.Db,new(catalog,[new Source()],f.Db),queue);
         var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthorization();builder.Services.AddAntiforgery();builder.Services.AddSingleton(start);
         await using var app=builder.Build();app.Use(async (http,next)=>{http.User=f.User;await next();});app.UseAuthorization();app.UseAntiforgery();app.MapReviewStart();
@@ -44,10 +44,9 @@ public class AgenticStartHttpTests
             var token=await client.GetFromJsonAsync<JsonElement>("/api/reviews/start-token");client.DefaultRequestHeaders.Add("RequestVerificationToken",token.GetProperty("requestToken").GetString());
             var result=await client.PostAsJsonAsync("/api/reviews",input);Assert.Equal(HttpStatusCode.Accepted,result.StatusCode);
             var body=await result.Content.ReadFromJsonAsync<JsonElement>();var run=body.GetProperty("runId").GetGuid();
-            Assert.Equal(ReviewEngineMode.Agentic,f.Db.History(id:run).Single().Profile!.EngineMode);
+            Assert.Equal("ContextAware",f.Db.History(id:run).Single().Origin);
             Assert.NotNull(queue.Claim()!.ProtectedActor);
-            f.Access.SetGrant(f.User,f.Policy.Scope.ConnectionId,"repo",f.Policy.Actor,false);
-            var forbidden=await client.PostAsJsonAsync("/api/reviews",input);Assert.Equal(HttpStatusCode.Forbidden,forbidden.StatusCode);
+            var stale=await client.PostAsJsonAsync("/api/reviews",input with {ExpectedSha="stale"}); Assert.Equal(HttpStatusCode.BadRequest,stale.StatusCode);
             Assert.Equal(1,f.Sql.Scalar("SELECT COUNT(*) FROM dbo.ReviewJobs"));
         }
         finally{await app.StopAsync();}

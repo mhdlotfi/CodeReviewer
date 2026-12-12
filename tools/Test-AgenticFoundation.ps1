@@ -32,7 +32,7 @@ try {
         'All' { 'FullyQualifiedName~Agentic' }
         'Evaluation' { 'FullyQualifiedName~AgenticEvaluation|FullyQualifiedName~AgenticOptionalAdapter|FullyQualifiedName~AcceptanceRequiresSqlWhenRequested' }
         'Tuning' { 'FullyQualifiedName~AgenticAdaptiveTuning|FullyQualifiedName~AcceptanceRequiresSqlWhenRequested' }
-        'Report' { 'FullyQualifiedName~AgenticProductionFlow|FullyQualifiedName~AgenticReportComponent|FullyQualifiedName~AgenticRetention|FullyQualifiedName~AgenticStartHttp|FullyQualifiedName~AcceptanceRequiresSqlWhenRequested' }
+        'Report' { 'FullyQualifiedName~GroupedReviewTests|FullyQualifiedName~AgenticReportComponent|FullyQualifiedName~AgenticRetention|FullyQualifiedName~AgenticStartHttp|FullyQualifiedName~AcceptanceRequiresSqlWhenRequested' }
         'EndToEnd' { 'FullyQualifiedName~EndToEndTwoObserved|FullyQualifiedName~AcceptanceRequiresSqlWhenRequested' }
         'Repair' { 'FullyQualifiedName~AgenticRepairArtifact|FullyQualifiedName~AgenticPatchApplication|FullyQualifiedName~RepairRequiresVerified|FullyQualifiedName~AcceptanceRequiresSqlWhenRequested' }
         'SectionSix' { 'FullyQualifiedName~AgenticOrchestrator|FullyQualifiedName~AgenticSpecialist|FullyQualifiedName~AgenticAggregation|FullyQualifiedName~AgenticToolCitation|FullyQualifiedName~AgenticNativeProtocol|FullyQualifiedName~SchemaInventoryAndIdempotentMigration|FullyQualifiedName~AcceptanceRequiresSqlWhenRequested' }

@@ -31,7 +31,7 @@ public sealed partial class GitLabProvider
         var ownNotes = notes.Where(n=>n.GetProperty("author").GetProperty("id").GetInt64()==author).ToList();
         var ownBodies = discussions.SelectMany(d=>d.GetProperty("notes").EnumerateArray()).Where(n=>n.GetProperty("author").GetProperty("id").GetInt64()==author).Select(n=>n.GetProperty("body").GetString() ?? "").ToList();
         var diffs = run.Findings.Count>0 ? await ListAll(client, root+"/diffs", ct) : [];
-        foreach(var finding in run.Findings)
+        foreach(var finding in run.Findings.Where(f=>f.Line!=0))
         {
             var marker = "<!-- code-reviewer:finding:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {mr.Sha,finding.File,finding.Line,finding.Category,Title=finding.Title.Trim().ToLowerInvariant()})))) + " -->";
             if(ownBodies.Any(b=>b.Contains(marker,StringComparison.Ordinal))) continue;

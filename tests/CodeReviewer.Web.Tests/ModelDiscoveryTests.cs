@@ -54,6 +54,17 @@ public sealed class ModelDiscoveryTests
     }
 
     [Fact]
+    public async Task AcpDiscoveryRequiresAgentCommandBeforeStartingTheAgent()
+    {
+        var service=new ModelDiscoveryService(new Factory(_=>throw new InvalidOperationException("HTTP must not be used for ACP")));
+        var draft=new AiConnection { Provider="AgentClientProtocol", Endpoint="acp+stdio://local", AgentCommand="", AgentArguments="[]" };
+
+        var error=await Assert.ThrowsAsync<ArgumentException>(()=>service.ListAsync(draft));
+
+        Assert.Contains("فرمان ACP",error.Message);
+    }
+
+    [Fact]
     public async Task DoesNotExposeProviderErrorBody()
     {
         var service=new ModelDiscoveryService(new Factory(_=>new(HttpStatusCode.Unauthorized){Content=new StringContent("secret provider details")}));

@@ -4,11 +4,45 @@ using System.Text.Json;
 
 namespace CodeReviewer.Web.Services;
 
+public sealed record ModelDiscoveryReport(
+    IReadOnlyList<string> Models,
+    string? AgentName = null,
+    string? AgentVersion = null,
+    string? Executable = null,
+    string? CurrentModel = null,
+    bool? SupportsModelSelection = null,
+    IReadOnlyList<string>? AuthMethods = null,
+    bool? LoadSession = null);
+
 public sealed class ModelDiscoveryService(IHttpClientFactory clients)
 {
     public async Task<IReadOnlyList<string>> ListAsync(AiConnection draft, AiConnection? saved = null, CancellationToken ct = default)
+        => (await DiscoverAsync(draft, saved, ct)).Models;
+
+    public async Task<ModelDiscoveryReport> DiscoverAsync(AiConnection draft, AiConnection? saved = null, CancellationToken ct = default)
     {
-        if (draft.Provider == "AgentClientProtocol") return [];
+        if (draft.Provider == "AgentClientProtocol")
+        {
+            if (string.IsNullOrWhiteSpace(draft.AgentCommand))
+                throw new ArgumentException("فرمان ACP را وارد کنید تا فهرست مدل‌های agent خوانده شود.");
+            try
+            {
+                var inspection = await AcpStdioClient.InspectAsync(draft, ct);
+                var models = inspection.Session.Models.Select(x => x.Id)
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+                return new(models,
+                    AgentName: inspection.Agent.Name ?? inspection.Agent.Title,
+                    AgentVersion: inspection.Agent.Version,
+                    Executable: inspection.Executable,
+                    CurrentModel: inspection.Session.CurrentModelId,
+                    SupportsModelSelection: inspection.Session.SupportsModelSelection,
+                    AuthMethods: inspection.Agent.AuthMethods,
+                    LoadSession: inspection.Agent.LoadSession);
+            }
+            catch (ArgumentException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { throw new ArgumentException(AcpErrors.Describe(ex)); }
+        }
         if (draft.Provider == "AzureOpenAI")
             throw new ArgumentException("در اتصال Azure، شناسهٔ Deployment را دستی وارد کنید؛ فهرست مدل‌ها لزوماً نام Deploymentهای شما نیست.");
         if (draft.Provider is not ("OpenAICompatible" or "Ollama")) throw new ArgumentException("نوع سرویس پشتیبانی نمی‌شود.");
@@ -35,8 +69,8 @@ public sealed class ModelDiscoveryService(IHttpClientFactory clients)
             using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
             if(json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("data",out var data) || data.ValueKind != JsonValueKind.Array)
                 throw new JsonException();
-            return data.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.Object && x.TryGetProperty("id",out var id) && id.ValueKind==JsonValueKind.String)
-                .Select(x=>x.GetProperty("id").GetString()!).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            return new(data.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.Object && x.TryGetProperty("id",out var id) && id.ValueKind==JsonValueKind.String)
+                .Select(x=>x.GetProperty("id").GetString()!).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ToArray());
         }
         catch(JsonException) { throw new ArgumentException("پاسخ سرویس، فهرست مدل معتبر نیست؛ می‌توانید شناسه را دستی وارد کنید."); }
     }

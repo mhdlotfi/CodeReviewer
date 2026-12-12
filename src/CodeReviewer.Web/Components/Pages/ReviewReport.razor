@@ -16,7 +16,7 @@ else {
 @if(!string.IsNullOrEmpty(message)) { <div class="notice error">@message</div> }
 @if(!ReviewCommentFormatter.HasUsefulContent(run) && run.Status=="Completed") { <div class="notice">این اجرای قدیمی تحلیل اثر و شواهد ساختاریافته ندارد؛ برای گزارش جدید بازبینی تازه لازم است.</div> }
 else { <ReviewSummary Run="run" /> }
-@if(run.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic){<AgenticReport RunId="RunId" />}
+@if(run.Origin is not ("ContextAware" or "ConnectedModel")){<AgenticReport RunId="RunId" />}
 }
 @code {
 [Parameter] public Guid RunId {get;set;}
@@ -27,7 +27,7 @@ private string message="";
 protected override async Task OnParametersSetAsync()
 {
     run=Database.History(id:RunId).FirstOrDefault();
-    if(run?.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic)
+    if(run is not null && run.Origin is not ("ContextAware" or "ConnectedModel"))
         try{Contexts.Read((await Authentication.GetAuthenticationStateAsync()).User,RunId);}
         catch(UnauthorizedAccessException){run=null;message="مجوز مشاهدهٔ این بازبینی تغییر کرده است.";}
 }
@@ -38,7 +38,7 @@ private async Task ConfirmDelete()
     busy=true;
     try
     {
-        if(run?.Profile?.EngineMode==CodeReviewer.Web.Services.Agentic.ReviewEngineMode.Agentic)
+        if(run is not null && run.Origin is not ("ContextAware" or "ConnectedModel"))
             Contexts.Read((await Authentication.GetAuthenticationStateAsync()).User,RunId);
         var result=Database.DeleteReview(RunId);
         if(result==ReviewDeleteResult.Deleted) { Navigation.NavigateTo("/history"); return; }

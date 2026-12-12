@@ -3,10 +3,8 @@ namespace CodeReviewer.Web.Services;
 public sealed class ReviewProfile
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string Name { get; set; } = "بازبینی متعادل";
+    public string Name { get; set; } = "بازبینی استاندارد";
     public Guid? ModelId { get; set; }
-    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
-    public Agentic.ReviewEngineMode EngineMode { get; set; } = Agentic.ReviewEngineMode.Legacy;
     public string Strictness { get; set; } = "Balanced";
     public string Prompt { get; set; } = "یافته‌ها و پیشنهادها را به فارسی بنویسید. روی مشکلات عملی تمرکز کنید.";
     public string MinimumSeverity { get; set; } = "medium";
@@ -18,20 +16,21 @@ public sealed class ReviewProfile
     public int MaxFiles { get; set; } = 0;
     public List<ReviewDomain> Domains { get; set; } = [new() {Key="correctness"},new() {Key="security"}];
     public string BusinessRules { get; set; } = "";
-    public int ConcurrentFiles { get; set; } = 2;
+    public int MaxReviewUnitFiles { get; set; } = 4;
+    public int ConcurrentFiles { get; set; } = 1;
     public int MaxDiffCharacters { get; set; } = 12000;
     public int TimeoutSeconds { get; set; } = 7200;
-    public int ModelTimeoutSeconds { get; set; } = 120;
-    public int ModelRetryCount { get; set; } = 3;
+    public int ModelTimeoutSeconds { get; set; } = 180;
+    public int ModelRetryCount { get; set; } = 1;
     public int MaxOutputTokens { get; set; } = 4096;
     public List<string> AdaptiveManualOverrides {get;set;}=[];
     public void Validate()
     {
-        if(!Enum.IsDefined(EngineMode)) throw new ArgumentException("موتور بازبینی معتبر نیست.");
         if(AdaptiveManualOverrides is null || AdaptiveManualOverrides.Count>12 || AdaptiveManualOverrides.Any(k=>k is not ("InputPacking" or "TopK" or "ChunkSize" or "TimeoutSeconds" or "Concurrency" or "RetryPolicy" or "ResearchDepth" or "PromptVersion" or "SchemaVersion" or "RoleModelAssignment")))
             throw new ArgumentException("قفل تنظیمات دستی معتبر نیست.");
         ModelRequest.ValidateRetryCount(ModelRetryCount);
         if(SeverityRank(BlockingSeverity)<0) throw new ArgumentException("حداقل شدت نیازمند اصلاح معتبر نیست.");
+        if(MaxReviewUnitFiles is < 1 or > 8) throw new ArgumentException("تعداد بخش‌های هر گروه باید ۱ تا ۸ باشد.");
         if(ConcurrentFiles is < 1 or > 4) throw new ArgumentException("تعداد فایل هم‌زمان باید ۱ تا ۴ باشد.");
         if(Domains is null || Domains.Count==0 || Domains.Any(d=>!ReviewDomain.Available.ContainsKey(d.Key) || d.Instructions.Length>8000) || Domains.Select(d=>d.Key).Distinct().Count()!=Domains.Count) throw new ArgumentException("حداقل یک حوزهٔ معتبر و بدون تکرار انتخاب کنید؛ دستور هر حوزه حداکثر ۸۰۰۰ کاراکتر است.");
         if(BusinessRules.Length>30000) throw new ArgumentException("قواعد کسب‌وکار حداکثر ۳۰ هزار کاراکتر است.");
@@ -51,10 +50,5 @@ public sealed class ReviewProfile
         "Strict" => "Examine edge cases, error handling, security, performance and maintainability carefully. Remain evidence-based; do not invent defects to fill a quota.",
         _ => "Balance correctness, security and performance. Prefer actionable defects over speculative or cosmetic suggestions."
     };
-    public static ReviewProfile[] Presets() => [
-        new() { Id=Guid.Parse("b1000000-0000-0000-0000-000000000001"), Name="سریع و سبک", Strictness="Light", MinimumSeverity="high", MinimumConfidence=0.9, MaxDiffCharacters=6000 },
-        new() { Id=Guid.Parse("b1000000-0000-0000-0000-000000000002") },
-        new() { Id=Guid.Parse("b1000000-0000-0000-0000-000000000003"), Name="دقیق و سخت‌گیرانه", Strictness="Strict", MinimumSeverity="low", MaxDiffCharacters=24000 }
-    ];
+    public static ReviewProfile[] Presets() => ReviewProfilePolicy.Presets();
 }
-
